@@ -231,9 +231,16 @@ static bool jobNameValid(const char* name) {
           (*p >= '0' && *p <= '9') || *p == '-')) return false;
   return true;
 }
+const char* bradyPartName(const BradyStatus& s) {
+  if (s.model == BRADY_M511)
+    return strcmp(s.y_number,"5153508") == 0 ? "M5C-1500-5" : nullptr;
+  return s.model == BRADY_M211 && strcmp(s.cartridge,"72") == 0 ? "M21-750" : nullptr;
+}
+
 size_t bradyVgl(const LabelRaster& image, const BradyStatus& s, const char* name,
                uint8_t* out, size_t capacity) {
-  if (!out || !rasterValid(image) || !jobNameValid(name) || strlen(name) != 32 ||
+  if ((s.model == BRADY_M511 && !s.omit_part && !bradyPartName(s)) ||
+      !out || !rasterValid(image) || !jobNameValid(name) || strlen(name) != 32 ||
       image.width != s.width || s.width > bradyMaxWidth(s.model) ||
        uint32_t(s.width) + s.x > (s.model == BRADY_M511 ? 512u : 192u) ||
       uint32_t(image.height) + s.y > 7310 ||

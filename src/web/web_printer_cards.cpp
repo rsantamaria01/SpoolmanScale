@@ -218,8 +218,11 @@ static void stockCard(String& h, const LabelMediaSize& s, const LabelPrinterConf
   h += F("px'></span><span class='mn'>");
   char size[24];
   snprintf(size, sizeof(size), T(STR_PRN_MEDIA_FMT), (unsigned)s.width_mm, (unsigned)s.length_mm);
-  h += size;
+  h += s.width_mm == 38 ? T(STR_PRN_CONTINUOUS) : size;
   h += F("</span>");
+  if (s.width_mm == 38) {
+    h += F("<span class='nb'>"); h += T(STR_PRN_NOMINAL); h += F("</span>");
+  }
   if (kind == STOCK_PLANNED) {
     h += F("<span class='nb'>");
     h += T(STR_PRN_MEDIA_NO_LAYOUT);

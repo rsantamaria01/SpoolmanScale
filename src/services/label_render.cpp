@@ -521,11 +521,12 @@ static const lv_font_t* nameWrapFont(const LabelArea& a, bool tall, const LabelC
 
 // Every label the scale prints, laid out as `layout` says.
 static bool renderLabel(const LabelPrinterConfig& printer, const LabelLayout& layout,
-                        const LabelContent& c, LabelRaster* out) {
+                        const LabelContent& c, LabelRaster* out, LabelPrintResult* result) {
+  if (result) *result = LP_BAD_RASTER;
   if (!out || !c.d) return false;
   *out = LabelRaster{};
   const uint16_t content_w = labelPrinterContentWidth(printer.model, printer.media_width_mm);
-  const uint16_t h = labelPrinterDotsForMm(printer.model, printer.media_length_mm);
+  const uint16_t h = labelPrinterRasterHeight(printer.model, printer.media_length_mm);
   const uint16_t row_w = labelPrinterRasterWidth(printer.model, printer.media_width_mm);
   if (!row_w || !h || content_w > row_w) return false;
   setDpi(labelPrinterProfile(printer.model).dpi);
@@ -568,7 +569,10 @@ static bool renderLabel(const LabelPrinterConfig& printer, const LabelLayout& la
   const LabelBody placed = drawBody(canvas, area, tall, body);
 
   const uint16_t x0 = labelPrinterContentX(printer);
-  const bool ok = packCanvas(canvas, content_w, h, row_w, x0, out);
+  const bool qr_missing = printer.model == LP_MODEL_BRADY_M511 && c.qr && c.qr[0] &&
+                          !side_qr && !placed.qr;
+  const bool ok = !qr_missing && packCanvas(canvas, content_w, h, row_w, x0, out);
+  if (result) *result = qr_missing ? LP_QR_NO_FIT : ok ? LP_OK : LP_BAD_RASTER;
   lv_obj_del(parent);
   heap_caps_free(buf);
   logSDf("Label: %s %ux%u at dot %u of a %u dot row, qr=%d %s, facts in %s, %s", c.what,
@@ -579,7 +583,7 @@ static bool renderLabel(const LabelPrinterConfig& printer, const LabelLayout& la
   return ok;
 }
 
-bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out) {
+bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out, LabelPrintResult* result) {
   // Says what it is at a glance: the project on top, "test print" in the
   // band, the printer, the stock and the build as the title, and next to the
   // code to Ko-fi one sentence about it (Nikolai, 25.09.2026).
@@ -596,7 +600,7 @@ bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out) {
   // Always the standard arrangement: the test print checks the printer, not
   // the template.
   const LabelContent c{ &d, lines, 1, true, "https://" DONATION_URL, "test" };
-  return renderLabel(printer, labelLayoutDefault(), c, out);
+  return renderLabel(printer, labelLayoutDefault(), c, out, result);
 }
 
 // The dot of millimetre v on the calibration ruler, counted from the label's
@@ -606,11 +610,12 @@ static lv_coord_t rulerDot(LabelPrinterModel model, lv_coord_t centre, int v) {
   return v < 0 ? centre - d : centre + d;
 }
 
-bool labelRenderCalibration(const LabelPrinterConfig& printer, LabelRaster* out) {
+bool labelRenderCalibration(const LabelPrinterConfig& printer, LabelRaster* out, LabelPrintResult* result) {
+  if (result) *result = LP_BAD_RASTER;
   if (!out) return false;
   *out = LabelRaster{};
   const uint16_t content_w = labelPrinterContentWidth(printer.model, printer.media_width_mm);
-  const uint16_t h = labelPrinterDotsForMm(printer.model, printer.media_length_mm);
+  const uint16_t h = labelPrinterRasterHeight(printer.model, printer.media_length_mm);
   const uint16_t row_w = labelPrinterRasterWidth(printer.model, printer.media_width_mm);
   if (!row_w || !h || content_w > row_w) return false;
   setDpi(labelPrinterProfile(printer.model).dpi);
@@ -715,6 +720,7 @@ bool labelRenderCalibration(const LabelPrinterConfig& printer, LabelRaster* out)
   }
 
   const bool ok = packCanvas(canvas, row_w, h, row_w, 0, out);
+  if (result) *result = ok ? LP_OK : LP_BAD_RASTER;
   // The label's width, for the check against the loaded stock; the rest of
   // the row carries the ruler on purpose.
   out->content_width = content_w;
@@ -751,7 +757,7 @@ void labelQrForFilament(int filament_id, char* out, size_t n) {
 }
 
 bool labelRenderFilament(const LabelPrinterConfig& printer, const LabelLayout& layout,
-                         const SpoolLabelData& spool, LabelRaster* out) {
+                         const SpoolLabelData& spool, LabelRaster* out, LabelPrintResult* result) {
   char qr[LABEL_QR_LEN];
   labelQrForFilament(spool.filament_id, qr, sizeof(qr));
   // No page to open: the label is laid out as one without a code.
@@ -762,11 +768,11 @@ bool labelRenderFilament(const LabelPrinterConfig& printer, const LabelLayout& l
   labelFilamentFacts(l, spool, capacity, &f);
   const LabelContent c{ &spool, f.line_ptrs, f.n, false,
                         labelLayoutHasCode(l) ? qr : nullptr, "filament", f.facts };
-  return renderLabel(printer, l, c, out);
+  return renderLabel(printer, l, c, out, result);
 }
 
 bool labelRenderSpool(const LabelPrinterConfig& printer, const LabelLayout& layout,
-                      const SpoolLabelData& spool, LabelRaster* out) {
+                      const SpoolLabelData& spool, LabelRaster* out, LabelPrintResult* result) {
   char qr[LABEL_QR_LEN];
   labelQrForSpool(spool.id, qr, sizeof(qr));
   const int capacity = labelFactCapacity(layout, printer.media_width_mm, printer.media_length_mm);
@@ -774,5 +780,5 @@ bool labelRenderSpool(const LabelPrinterConfig& printer, const LabelLayout& layo
   labelSpoolFacts(layout, spool, capacity, &l);
   const LabelContent c{ &spool, l.line_ptrs, l.n, false,
                         labelLayoutHasCode(layout) ? qr : nullptr, "spool", l.facts };
-  return renderLabel(printer, layout, c, out);
+  return renderLabel(printer, layout, c, out, result);
 }

@@ -12,6 +12,7 @@
 #include "services/backend_job.h"
 #include "services/breadcrumb.h"
 #include "services/prefs_store.h"
+#include "services/label_printer.h"
 #include "services/user_options.h"
 
 // A scan runs in slices so the loading overlay can be advanced between them.
@@ -51,6 +52,7 @@ bool bleEnabled() { return g_ble_enabled; }
 bool bleStackStuck() { return s_stuck; }
 
 void bleSetEnabled(bool on) {
+  if (!on) labelPrinterInvalidateStatus();
   g_ble_enabled = on;
   prefsPutBool(BLE_PREFS_KEY, on);
 }

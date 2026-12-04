@@ -490,7 +490,7 @@ static void scriptFunctions(String& h) {
   h += String((int)LO_DATE_ADDED);
   // CSS pixels per millimetre of label in the preview.
   h += F(",PPM=8");
-  h += F(";let S=null,shown='',timer=0,srcKey='',K=0;"
+  h += F(";let S=null,shown='',timer=0,srcKey='',K=0,previewUrl='',previewRequest=0;"
          // The kind last looked at, per browser: a convenience, not state.
          "try{K=localStorage.getItem('lbkind')==='1'?1:0;}catch(e){}"
          "function q(){return '?kind='+K;}");
@@ -502,18 +502,28 @@ static void scriptFunctions(String& h) {
          "i.checked=!!(m&(1<<(+i.dataset.b)));});}"
          // A FilaMan preset: the server's picture once it is in, else why not.
          "function srv(d){return d.source>0&&d.fm!=='absent';}"
-         "function picServer(d){const m=$('lp-s');"
+         "function picServer(d){++previewRequest;const m=$('lp-s');"
          "$('lp').parentNode.style.display=d.prev==='ready'?'':'none';"
          "if(d.prev==='ready'){const k='s|'+d.prevRev;if(k===shown)return;shown=k;"
          "m.textContent='';$('lp').src='/api/label/preview.bmp'+q()+'&t='+Date.now();return;}"
          "shown='';$('lp').removeAttribute('src');m.classList.toggle('bad',d.prev!=='loading');"
          "m.textContent=d.prev==='loading'?L.loading:(d.prevReason||(d.spool?L.fail:L.noSpool));}"
+         // Read a refusal as text instead of losing it in an image error event.
+         "function preview(k){const request=++previewRequest,i=$('lp'),m=$('lp-s');"
+         "i.removeAttribute('src');m.textContent='';"
+         "if(previewUrl){URL.revokeObjectURL(previewUrl);previewUrl='';}"
+         "return fetch('/api/label/preview.bmp'+q()+'&t='+Date.now()).then(async function(r){"
+         "if(!r.ok){const text=await r.text();if(request===previewRequest&&shown===k){m.textContent=text||L.fail;"
+         "if(r.status!==409)shown='';}return;}"
+         "const blob=await r.blob();if(request!==previewRequest||shown!==k)return;"
+         "previewUrl=URL.createObjectURL(blob);i.src=previewUrl;"
+         "}).catch(function(){if(request===previewRequest&&shown===k){m.textContent=L.fail;shown='';}});}"
          // The picture is drawn anew only when something it shows changed.
          "function pic(d){if(srv(d)){picServer(d);return;}"
          "$('lp').parentNode.style.display='';$('lp-s').classList.add('bad');"
          "const k=[d.kind,d.preset,d.fields,d.options,d.text,d.spool?d.spool.id:0,"
          "d.dates,d.media,d.model].join('|');if(k===shown)return;shown=k;"
-         "$('lp-s').textContent='';$('lp').src='/api/label/preview.bmp'+q()+'&t='+Date.now();}"
+         "return preview(k);}"
          // The source list, built anew only when the presets or the choice
          // changed; a preset the loaded roll cannot take is listed, not offered.
          "function srcRow(d){const on=d.fm!=='absent'&&d.fm!=='unknown';"
@@ -536,6 +546,8 @@ static void scriptFunctions(String& h) {
          "$('lme').textContent=d.options&PB?L.upright:'';"
          "$('ldpi').textContent=d.dpi+' dpi';"
          "if(document.activeElement!==$('lpm'))$('lpm').value=String(d.modelId);"
+         "$('lps').querySelectorAll('[data-brady]').forEach(o=>{"
+         "const hide=(o.dataset.brady==='1')!==(d.modelId===10);o.hidden=hide;o.disabled=hide;});"
          "if(document.activeElement!==$('lps'))$('lps').value=d.mediaKey;"
          "$('lsa').style.display=d.spool||srv(d)?'none':'';"
          "$('lnp').style.display=d.configured?'none':'';"
@@ -561,7 +573,7 @@ static void scriptBindings(String& h) {
          "b.addEventListener('click',function(){if(S)save(+b.dataset.p,S.fields,S.options);});});"
          "document.querySelectorAll('#lkind .btab').forEach(function(b){"
          "b.addEventListener('click',function(){K=+b.dataset.k;"
-         "try{localStorage.setItem('lbkind',String(K));}catch(e){}shown='';srcKey='';load();});});"
+         "try{localStorage.setItem('lbkind',String(K));}catch(e){}++previewRequest;shown='';srcKey='';load();});});"
          "document.querySelectorAll('#lori .btab').forEach(function(b){"
          "b.addEventListener('click',function(){if(S)save(S.preset,S.fields,"
          "(S.options&~PB)|(+b.dataset.o?PB:0));});});"
@@ -669,11 +681,12 @@ static void sendPreview(WebServer& srv, LabelKind kind) {
   if (!labelSpoolLast(&spool)) sampleSpool(&spool);
   const LabelLayout layout = labelLayoutLoad(kind);
   LabelRaster r{};
-  const bool ok = kind == LABEL_KIND_FILAMENT ? labelRenderFilament(c, layout, spool, &r)
-                                              : labelRenderSpool(c, layout, spool, &r);
+  LabelPrintResult result;
+  const bool ok = kind == LABEL_KIND_FILAMENT ? labelRenderFilament(c, layout, spool, &r, &result)
+                                              : labelRenderSpool(c, layout, spool, &r, &result);
   if (!ok) {
     labelRasterFree(&r);
-    srv.send(409, "text/plain", T(STR_W_L_PREVIEW_FAIL));
+    srv.send(409, "text/plain", T(result == LP_QR_NO_FIT ? STR_PRN_ERR_QR_FIT : STR_W_L_PREVIEW_FAIL));
     return;
   }
   sendRasterBmp(srv, r, labelPrinterContentX(c), labelLayoutOption(layout, LO_PORTRAIT));

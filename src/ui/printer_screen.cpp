@@ -24,10 +24,11 @@
 
 
 static int s_last_test = -1;
+static bool s_check_media = false;
 
 // A label that needs no spool, the test label or the calibration page, under
 // the print card; the verdict is kept for the browser's last-print line.
-static void printFixedLabel(bool (*render)(const LabelPrinterConfig&, LabelRaster*),
+static void printFixedLabel(bool (*render)(const LabelPrinterConfig&, LabelRaster*, LabelPrintResult*),
                             const char* what) {
   printerOffsetFlush();
   const LabelPrinterConfig c = labelPrinterLoadConfig();
@@ -37,8 +38,7 @@ static void printFixedLabel(bool (*render)(const LabelPrinterConfig&, LabelRaste
     else {
       printCardShow();
       LabelRaster raster{};
-      if (!render(c, &raster)) result = LP_BAD_RASTER;
-      else result = labelPrinterPrint(c, raster, printCardTick);
+      if (render(c, &raster, &result)) result = labelPrinterPrint(c, raster, printCardTick);
       labelRasterFree(&raster);
     }
   }
@@ -68,10 +68,11 @@ static LabelPrintResult spoolRaster(const LabelPrinterConfig& c, SpoolLabelData&
     return labelServerPrintRaster(c, spool.id, raster, printCardTick) == 200 ? LP_OK
                                                                              : LP_SERVER_LABEL;
   labelSpoolFetchDates(&spool);
-  const bool ok = kind == LABEL_KIND_FILAMENT
-      ? labelRenderFilament(c, labelLayoutLoad(LABEL_KIND_FILAMENT), spool, raster)
-      : labelRenderSpool(c, labelLayoutLoad(), spool, raster);
-  return ok ? LP_OK : LP_BAD_RASTER;
+  LabelPrintResult result;
+  if (kind == LABEL_KIND_FILAMENT)
+    labelRenderFilament(c, labelLayoutLoad(LABEL_KIND_FILAMENT), spool, raster, &result);
+  else labelRenderSpool(c, labelLayoutLoad(), spool, raster, &result);
+  return result;
 }
 
 // A spool's label under the print card. The card comes first, so the wait
@@ -192,8 +193,11 @@ static void addMediaCard(ChoiceCard* cards, int* n, const LabelMediaSize& s, boo
   if (*n >= CHOICE_GRID_MAX) return;
   ChoiceCard& card = cards[*n];
   card.caption = nullptr;   // the outline says enough
-  snprintf(card.value, sizeof(card.value), T(STR_PRN_MEDIA_FMT),
-           (unsigned)s.width_mm, (unsigned)s.length_mm);
+  if (s.width_mm == 38) {
+    copyT(card.value, sizeof(card.value), STR_PRN_CONTINUOUS);
+    card.caption = T(STR_PRN_NOMINAL);
+  } else snprintf(card.value, sizeof(card.value), T(STR_PRN_MEDIA_FMT),
+                  (unsigned)s.width_mm, (unsigned)s.length_mm);
   card.shape_w_mm = s.width_mm;
   card.shape_h_mm = s.length_mm;
   card.enabled = enabled;
@@ -273,8 +277,9 @@ void buildPrinterScreen() {
   // thermal paper its "?" says what a dryer does to it.
   { char buf_t[40]; copyT(buf_t, sizeof(buf_t), STR_PRN_MEDIA);
     char buf_s[48];
-    snprintf(buf_s, sizeof(buf_s), T(STR_PRN_MEDIA_FMT),
-             (unsigned)c.media_width_mm, (unsigned)c.media_length_mm);
+    if (c.model == LP_MODEL_BRADY_M511) copyT(buf_s, sizeof(buf_s), STR_PRN_CONTINUOUS);
+    else snprintf(buf_s, sizeof(buf_s), T(STR_PRN_MEDIA_FMT),
+                  (unsigned)c.media_width_mm, (unsigned)c.media_length_mm);
     lv_obj_t *help = nullptr;
     lv_obj_t *btn = makeListBtn(list, LV_SYMBOL_IMAGE, buf_t, buf_s, false,
                                 p.direct_thermal ? &help : nullptr);
@@ -284,6 +289,15 @@ void buildPrinterScreen() {
       logSD("BTN: Printer -> label stock grid");
       showMediaPicker();
     }, LV_EVENT_CLICKED, NULL); }
+
+  if (have && c.model == LP_MODEL_BRADY_M511) {
+    const auto observed = labelPrinterObservedStatus(c);
+    char title[64]; copyT(title, sizeof(title), STR_PRN_OBSERVED);
+    const char* detail = observed.part[0] ? observed.part : T(labelPrintResultString(observed.result));
+    makeListBtn(list, LV_SYMBOL_BLUETOOTH, title, detail);
+    lv_obj_t* check = makeListBtn(list, LV_SYMBOL_REFRESH, T(STR_PRN_CHECK_MEDIA), "");
+    lv_obj_add_event_cb(check, [](lv_event_t*) { s_check_media = true; }, LV_EVENT_CLICKED, nullptr);
+  }
 
   // Whether "Print label" shows the print sheet first or prints at once.
   { char buf_t[40]; copyT(buf_t, sizeof(buf_t), STR_PS_ASK);
@@ -362,6 +376,11 @@ static void rebuild() {
 
 void handlePrinterDeferredActions() {
   handleChoiceGridDeferredActions();
+  if (s_check_media) {
+    s_check_media = false;
+    labelPrinterRefreshStatus(labelPrinterLoadConfig());
+    rebuild();
+  }
   printCardLoop();
   printSheetTick();
   printerOffsetTick();

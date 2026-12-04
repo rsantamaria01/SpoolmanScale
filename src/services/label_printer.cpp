@@ -235,7 +235,10 @@ bool labelPrinterSaveConfig(const LabelPrinterConfig& in) {
   ok = prefsPutInt(LP_KEY_H, s_want_l) && ok;
   char key[20];
   if (offsetKey(c.address, key, sizeof(key))) ok = prefsPutInt(key, c.x_offset) && ok;
-  if (ok) { s_config = c; s_loaded = true; }
+  if (ok) {
+    if (c.model != before.model || strcmp(c.address, before.address)) labelPrinterInvalidateStatus();
+    s_config = c; s_loaded = true;
+  }
   else { s_want_w = want_w; s_want_l = want_l; }
   logSDf("Printer: config %s %s '%s' %ux%u mm offset %d (%d) %s",
          labelPrinterProfile(c.model).name, c.address[0] ? c.address : "-", c.name,
@@ -377,6 +380,78 @@ static LabelPrintResult printNiimbot(const LabelPrinterProfile& p, const LabelPr
   }
 }
 
+static LabelPrinterObservedStatus s_observed{};
+static char s_observed_address[BLE_ADDR_LEN]{};
+
+void labelPrinterInvalidateStatus() {
+  s_observed = {};
+  s_observed_address[0] = 0;
+}
+
+LabelPrinterObservedStatus labelPrinterObservedStatus(const LabelPrinterConfig& c) {
+  if (!bleEnabled()) { labelPrinterInvalidateStatus(); return {LP_BLE_OFF, {}}; }
+  if (c.model != LP_MODEL_BRADY_M511 || strcmp(c.address, s_observed_address)) {
+    labelPrinterInvalidateStatus(); return {};
+  }
+  return s_observed;
+}
+
+static LabelPrintResult bradyResult(BradyResult result, bool media) {
+  if (result == BRADY_OK) return media ? LP_OK : LP_MEDIA_MISMATCH;
+  if (result == BRADY_UNCONFIRMED) return LP_SENT_UNCONFIRMED;
+  if (result == BRADY_TRANSPORT) return LP_BLE_CONNECT;
+  if (result == BRADY_INVALID_STATUS) return LP_MEDIA_MISMATCH;
+  if (result == BRADY_INVALID_RASTER) return LP_BAD_RASTER;
+  return LP_PRN_ERROR;
+}
+
+void labelPrinterRefreshStatus(const LabelPrinterConfig& c) {
+  s_observed = {};
+  snprintf(s_observed_address, sizeof(s_observed_address), "%s", c.address);
+  if (c.model != LP_MODEL_BRADY_M511 || !labelPrinterConfigured(c)) return;
+  if (!bleEnabled()) { s_observed.result = LP_BLE_OFF; return; }
+  if (!bleStackAvailable()) { s_observed.result = LP_BLE_INIT; return; }
+  if (bleStackStuck()) { s_observed.result = LP_BLE_STUCK; return; }
+  BradySession session{};
+  const BradyResult result = bradyOpen(c.address, {nullptr, false}, session, BRADY_M511);
+  const char* part = bradyPartName(session.status);
+  BradyStatus geometry{};
+  const bool media = result == BRADY_OK && part &&
+      bradyGeometryExperiment(session.status, geometry) && geometry.width == 450 &&
+      !geometry.die_cut && !geometry.height;
+  s_observed.result = bradyResult(result, media);
+  if (media) snprintf(s_observed.part, sizeof(s_observed.part), "%s", part);
+  if (bradyClose(session) != BRADY_OK) {
+    s_observed.result = LP_BLE_STUCK;
+    s_observed.part[0] = 0;
+  }
+}
+
+static LabelPrintResult printBrady(const LabelPrinterConfig& c, const LabelRaster& image,
+                                    BleProgressFn progress) {
+  if (!bleEnabled()) return LP_BLE_OFF;
+  if (!bleStackAvailable()) return LP_BLE_INIT;
+  if (bleStackStuck()) return LP_BLE_STUCK;
+  BradySession session{};
+  if (progress) progress();
+  BradyResult result = bradyOpen(c.address, {nullptr, false}, session, BRADY_M511);
+  BradyStatus geometry{};
+  const bool media = result == BRADY_OK && bradyPartName(session.status) &&
+      bradyGeometryExperiment(session.status, geometry) && geometry.width == 450 &&
+      !geometry.die_cut && !geometry.height;
+  s_observed = {};
+  snprintf(s_observed_address, sizeof(s_observed_address), "%s", c.address);
+  if (media) {
+    snprintf(s_observed.part, sizeof(s_observed.part), "%s", bradyPartName(session.status));
+    result = bradyPrint(session, image, "scale", &geometry);
+  }
+  s_observed.result = bradyResult(result, media);
+  if (bradyClose(session) != BRADY_OK) s_observed.result = LP_BLE_STUCK;
+  if (s_observed.result != LP_OK) s_observed.part[0] = 0;
+  if (progress) progress();
+  return s_observed.result;
+}
+
 LabelPrintResult labelPrinterPrint(const LabelPrinterConfig& c, const LabelRaster& image,
                                    BleProgressFn progress) {
   const LabelPrinterProfile& p = labelPrinterProfile(c.model);
@@ -385,6 +460,7 @@ LabelPrintResult labelPrinterPrint(const LabelPrinterConfig& c, const LabelRaste
   if (image.width > p.max_raster_width) return LP_TOO_WIDE;
   if (!labelPrinterRasterFits(c.model, image, c.media_width_mm, c.media_length_mm))
     return LP_MEDIA_MISMATCH;
+  if (p.protocol == LP_PROTO_BRADY) return printBrady(c, image, progress);
   if (p.protocol == LP_PROTO_NIIMBOT) return printNiimbot(p, c, image, progress);
   const PhomemoModel pm = p.protocol == LP_PROTO_PHOMEMO_M220 ? PHOMEMO_M220 : PHOMEMO_M110;
   return fromBle(phomemoMSeriesPrint(pm, c.address, image, progress));
@@ -395,6 +471,7 @@ int labelPrintResultString(LabelPrintResult r) {
     case LP_OK:                 return STR_PRN_OK;
     case LP_NO_PRINTER:         return STR_PRN_ERR_NO_PRINTER;
     case LP_BAD_RASTER:         return STR_PRN_ERR_RASTER;
+    case LP_QR_NO_FIT:          return STR_PRN_ERR_QR_FIT;
     case LP_TOO_WIDE:           return STR_PRN_ERR_TOO_WIDE;
     case LP_MEDIA_MISMATCH:     return STR_PRN_ERR_MEDIA;
     case LP_BLE_OFF:            return STR_PRN_ERR_BLE_OFF;

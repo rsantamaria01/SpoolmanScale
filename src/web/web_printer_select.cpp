@@ -22,16 +22,19 @@ void webPrinterMediaOptions(String& h, const LabelPrinterConfig& c) {
   bool listed = false;
   for (int i = 0; i < LABEL_MEDIA_SIZE_COUNT; i++) {
     const LabelMediaSize& s = LABEL_MEDIA_SIZES[i];
-    if (s.width_mm == 38 && c.model != LP_MODEL_BRADY_M511) continue;
-    if (c.model == LP_MODEL_BRADY_M511 && s.width_mm != 38) continue;
     const bool cur = s.width_mm == c.media_width_mm && s.length_mm == c.media_length_mm;
     listed = listed || cur;
     h += F("<option value='");
     h += String(s.width_mm); h += 'x'; h += String(s.length_mm);
     h += F("'");
     if (cur) h += F(" selected");
+    h += F(" data-brady='"); h += s.width_mm == 38 ? '1' : '0'; h += '\'';
+    if ((s.width_mm == 38) != (c.model == LP_MODEL_BRADY_M511)) h += F(" hidden disabled");
     h += F(">");
-    h += String(s.width_mm); h += F(" x "); h += String(s.length_mm); h += F(" mm</option>");
+    if (s.width_mm == 38) {
+      h += T(STR_PRN_CONTINUOUS); h += F(" ("); h += T(STR_PRN_NOMINAL); h += ')';
+    } else { h += String(s.width_mm); h += F(" x "); h += String(s.length_mm); h += F(" mm"); }
+    h += F("</option>");
   }
   if (!listed) {
     // A size set elsewhere and not in the table: shown so it is not

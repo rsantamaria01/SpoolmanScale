@@ -52,19 +52,20 @@ struct SpoolLabelData {
 
 // The test label for the printer's loaded stock. The raster is allocated in
 // PSRAM; labelRasterFree() gives it back. False when there is no PSRAM for
-// the canvas or the printer has no usable stock.
-bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out);
+// the canvas, usable stock or room for a requested M511 QR. The optional
+// per-call result explains failure and is reset on every render.
+bool labelRenderTest(const LabelPrinterConfig& printer, LabelRaster* out, LabelPrintResult* result = nullptr);
 
 // The calibration page: a ruler across the whole print row, numbered in the
 // offset that would put the label's left edge there, and a frame where the
 // scale takes the label to be now. Read the number at the label's left edge,
 // or check that the frame sits evenly.
-bool labelRenderCalibration(const LabelPrinterConfig& printer, LabelRaster* out);
+bool labelRenderCalibration(const LabelPrinterConfig& printer, LabelRaster* out, LabelPrintResult* result = nullptr);
 
 // A spool's label as the layout has it, with a QR code carrying what the
 // active backend's own scanner reads.
 bool labelRenderSpool(const LabelPrinterConfig& printer, const LabelLayout& layout,
-                      const SpoolLabelData& spool, LabelRaster* out);
+                      const SpoolLabelData& spool, LabelRaster* out, LabelPrintResult* result = nullptr);
 
 // What the QR code on a spool label carries for the active backend: the
 // spool's page on Spoolman, FilaMan and BamBuddy, so a phone opens it.
@@ -74,6 +75,6 @@ void labelQrForSpool(int spool_id, char* out, size_t n);
 // filament's page where the backend has one: Spoolman and FilaMan, not
 // BamBuddy, whose filament is a few words on the spool.
 bool labelRenderFilament(const LabelPrinterConfig& printer, const LabelLayout& layout,
-                         const SpoolLabelData& spool, LabelRaster* out);
+                         const SpoolLabelData& spool, LabelRaster* out, LabelPrintResult* result = nullptr);
 // The filament's page, empty when there is none to open.
 void labelQrForFilament(int filament_id, char* out, size_t n);

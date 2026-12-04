@@ -9,6 +9,24 @@ source = r'''
 #include "services/brady.h"
 #include "services/label_printer.cpp"
 #include <cassert>
+static int opened=0, printed=0, closed=0;
+static bool enabled=true;
+static BradyResult outcome=BRADY_OK, close_result=BRADY_OK;
+static const char* part="M5C-1500-5";
+bool bleEnabled(){return enabled;}
+bool bleStackAvailable(){return true;}
+bool bleStackStuck(){return false;}
+BradyResult bradyOpen(const char*,const BradyOwnership&,BradySession& s,BradyModel model){
+ ++opened;assert(model==BRADY_M511);s.open=true;s.status.model=model;
+ s.status.width=1500;s.status.x=206;s.status.valid=0x7fff;return BRADY_OK;
+}
+const char* bradyPartName(const BradyStatus&){return part;}
+BradyResult bradyPrint(BradySession& s,const LabelRaster& image,const char*,const BradyStatus*){
+ ++printed;assert(!s.status.omit_part && image.width==450 && image.height==340);return outcome;
+}
+BradyResult bradyClose(BradySession& s){++closed;s.open=false;return close_result;}
+NiimbotResult niimbotPrint(const char*,const LabelRaster&,NiimbotClass,BleProgressFn,NiimbotJobInfo*){return NB_PRN_BUSY;}
+BleWriteResult phomemoMSeriesPrint(PhomemoModel,const char*,const LabelRaster&,BleProgressFn){return BLE_WRITE_FAILED;}
 int main() {
   const auto model = static_cast<LabelPrinterModel>(10);
   const auto& p = labelPrinterProfile(model);
@@ -40,6 +58,43 @@ int main() {
   uint8_t pixels[57*340]{};
   LabelRaster image{450,340,57,pixels,sizeof(pixels),450};
   assert(labelPrinterRasterFits(model,image,38,30));
+  strcpy(c.address,"00:11:22:33:44:55");
+  assert(labelPrinterPrint(c,image,nullptr)==LP_OK);
+  assert(opened==1 && printed==1 && closed==1);
+  part=nullptr;
+  assert(labelPrinterPrint(c,image,nullptr)==LP_MEDIA_MISMATCH);
+  assert(printed==1 && closed==2);
+  part="M5C-1500-5";outcome=BRADY_UNCONFIRMED;
+  assert(labelPrinterPrint(c,image,nullptr)==LP_SENT_UNCONFIRMED);
+  assert(printed==2 && closed==3);
+  assert(labelPrinterObservedStatus(c).result==LP_SENT_UNCONFIRMED);
+  labelPrinterRefreshStatus(c);
+  auto observed=labelPrinterObservedStatus(c);
+  assert(observed.result==LP_OK && strcmp(observed.part,"M5C-1500-5")==0);
+  LabelPrinterConfig other=c;strcpy(other.address,"00:11:22:33:44:66");
+  assert(labelPrinterObservedStatus(other).result==LP_NO_PRINTER);
+  assert(labelPrinterObservedStatus(c).result==LP_NO_PRINTER);
+  labelPrinterRefreshStatus(c);
+  enabled=false;
+  assert(labelPrinterObservedStatus(c).result==LP_BLE_OFF);
+  assert(labelPrinterPrint(c,image,nullptr)==LP_BLE_OFF && opened==5);
+  enabled=true;
+  assert(labelPrinterObservedStatus(c).result==LP_NO_PRINTER);
+  enabled=true;outcome=BRADY_OK;close_result=BRADY_TRANSPORT;
+  assert(labelPrinterPrint(c,image,nullptr)==LP_BLE_STUCK);
+  assert(labelPrinterObservedStatus(c).result==LP_BLE_STUCK);
+  assert(!labelPrinterObservedStatus(c).part[0]);
+  labelPrinterRefreshStatus(c);
+  assert(labelPrinterObservedStatus(c).result==LP_BLE_STUCK);
+  close_result=BRADY_OK;
+  uint8_t old_pixels[72*240]{};
+  LabelRaster old_image{576,240,72,old_pixels,sizeof(old_pixels),320};
+  c.model=LP_MODEL_M220;c.media_width_mm=40;c.media_length_mm=30;
+  assert(labelPrinterPrint(c,old_image,nullptr)==LP_BLE_WRITE);
+  uint8_t nb_pixels[71*354]{};
+  old_image={568,354,71,nb_pixels,sizeof(nb_pixels),568};
+  c.model=LP_MODEL_NIIMBOT_M2;c.media_width_mm=50;
+  assert(labelPrinterPrint(c,old_image,nullptr)==LP_PRN_BUSY);
   image.height=354;
   assert(!labelPrinterRasterFits(model,image,38,30));
 }

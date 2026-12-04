@@ -108,7 +108,17 @@ enum LabelPrintResult : uint8_t {
   LP_MODEL_MISMATCH,    // a known printer, but not of the picked class
   LP_MODEL_UNKNOWN,     // an id the table does not have; it is in the log
   LP_SERVER_LABEL,      // the server did not draw the chosen preset; why is in the log
+  LP_QR_NO_FIT,         // a requested QR cannot fit the M511 arrangement
 };
+
+struct LabelPrinterObservedStatus {
+  LabelPrintResult result = LP_NO_PRINTER;
+  char part[16]{};
+};
+// Last observation only, never an assertion of a current BLE connection.
+LabelPrinterObservedStatus labelPrinterObservedStatus(const LabelPrinterConfig& config);
+void labelPrinterRefreshStatus(const LabelPrinterConfig& config);
+void labelPrinterInvalidateStatus();
 
 const LabelPrinterProfile& labelPrinterProfile(LabelPrinterModel model);
 

@@ -101,7 +101,11 @@ struct NimBLEDevice {
 source = r'''
 #include "services/ble_service.cpp"
 #include <cassert>
+static unsigned invalidations=0;
+void labelPrinterInvalidateStatus(){++invalidations;}
 int main(){
+ bleSetEnabled(false);assert(invalidations==1);
+ bleSetEnabled(true);assert(invalidations==1);
  bleInUse();
  NimBLERemoteCharacteristic legacy{"legacy",false,true,true};
  NimBLERemoteCharacteristic claim{"claim",true,true};

@@ -81,6 +81,8 @@ size_t bradyChunkNext(BradyChunks& chunks, uint8_t* out, size_t capacity);
 size_t bradyPiclPacket(const char* json, uint8_t* out, size_t capacity);
 bool bradyReceive(BradySession& session, const uint8_t* data, size_t length);
 bool bradyReady(const BradyStatus& status);
+// Only our captured supply identity has a verified PartName mapping.
+const char* bradyPartName(const BradyStatus& status);
 size_t bradyVgl(const LabelRaster& image, const BradyStatus& status, const char* job_name,
                uint8_t* out, size_t capacity);
 BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& session,
