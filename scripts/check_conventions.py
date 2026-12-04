@@ -938,6 +938,14 @@ def selftest():
 
 # --------------------------------------------------------------------------
 
+def private_name_files(root):
+    # Keep the prohibited spelling out of tracked source, including this check.
+    forbidden = bytes([114, 97, 117, 108])
+    paths = subprocess.check_output(['git', 'ls-files', '-z'], cwd=root).split(b'\0')
+    return [name.decode() for name in paths if name and (root / name.decode()).is_file()
+            and forbidden in (root / name.decode()).read_bytes().lower()]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Convention ratchet: countable house rules against a baseline")
     parser.add_argument("--verbose", action="store_true", help="list every finding")
@@ -952,6 +960,10 @@ def main():
     if args.selftest:
         return selftest()
 
+    private = private_name_files(REPO_ROOT)
+    if private:
+        print('fail: personal maintainer name in tracked files: ' + ', '.join(private))
+        return 1
     metrics, found, stats = collect()
     empty = [name for name in ("files", "handlers", "routes", "label calls", "comment lines")
              if not stats[name]]

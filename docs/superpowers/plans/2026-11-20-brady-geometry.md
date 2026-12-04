@@ -43,7 +43,7 @@
 **Files:** Modify `fork/brady-test/hardware-evidence.md` only for observations from this run; record hypothesis to Hindsight `spoolmanscale/learnings`.
 
 - [ ] Build and flash `esp32-brady-test` on `/dev/ttyUSB0`; verify the board identity and connect to the M211 without changing its saved owner.
-- [ ] Request a single regression print and capture a correlated `Successful` in serial log; ask Raul through `question ask` to confirm that the physical label looks unchanged.
+- [ ] Request a single regression print and capture a correlated `Successful` in serial log; ask the maintainer through `question ask` to confirm that the physical label looks unchanged.
 - [ ] Retain actual observations, units hypothesis, and experimental status under `spoolmanscale/learnings`.
 
 ### Task 3: Check and publish
