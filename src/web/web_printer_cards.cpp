@@ -186,7 +186,7 @@ void webPrinterModelCards(String& h, const LabelPrinterConfig& c) {
 static void fitList(String& h, uint16_t w, uint16_t l) {
   bool first = true;
   for (int i = 0; i < LABEL_PRINTER_MODEL_COUNT; i++) {
-    if (!labelPrinterTakesMedia(LABEL_PRINTER_MODELS[i], w, l)) continue;
+    if (!labelPrinterOffersMedia(LABEL_PRINTER_MODELS[i], w, l)) continue;
     if (!first) h += ' ';
     h += String((int)LABEL_PRINTER_MODELS[i]);
     first = false;
@@ -209,7 +209,7 @@ static void stockCard(String& h, const LabelMediaSize& s, const LabelPrinterConf
   h += F("' data-fit='");
   fitList(h, s.width_mm, s.length_mm);
   h += F("'");
-  if (!labelPrinterTakesMedia(c.model, s.width_mm, s.length_mm)) h += F(" style='display:none'");
+  if (!labelPrinterOffersMedia(c.model, s.width_mm, s.length_mm)) h += F(" style='display:none'");
   if (kind != STOCK_OFFERED) h += F(" disabled");
   h += F("><span class='shape' style='width:");
   h += String((int)(s.width_mm * STOCK_SHAPE_PX_PER_MM));

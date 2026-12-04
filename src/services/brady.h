@@ -15,6 +15,11 @@
 //  General media units and physical feed remain unverified. No UI profile.
 // ============================================================
 
+// Measured black-box continuous-page sizing; die-cut geometry stays at 300 dpi.
+inline unsigned bradyContinuousRows(uint16_t nominal_mils) {
+  return (uint32_t(nominal_mils)*288u+500u)/1000u;
+}
+
 constexpr size_t BRADY_MAX_JOB_BYTES = 32768;
 constexpr size_t BRADY_PICL_BYTES = 4096;
 enum BradyResult : uint8_t {

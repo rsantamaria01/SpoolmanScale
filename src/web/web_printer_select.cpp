@@ -22,6 +22,8 @@ void webPrinterMediaOptions(String& h, const LabelPrinterConfig& c) {
   bool listed = false;
   for (int i = 0; i < LABEL_MEDIA_SIZE_COUNT; i++) {
     const LabelMediaSize& s = LABEL_MEDIA_SIZES[i];
+    if (s.width_mm == 38 && c.model != LP_MODEL_BRADY_M511) continue;
+    if (c.model == LP_MODEL_BRADY_M511 && s.width_mm != 38) continue;
     const bool cur = s.width_mm == c.media_width_mm && s.length_mm == c.media_length_mm;
     listed = listed || cur;
     h += F("<option value='");

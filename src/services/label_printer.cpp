@@ -6,6 +6,7 @@
 
 #include "hardware/sd_logger.h"
 #include "lang.h"
+#include "services/brady.h"
 #include "services/niimbot.h"
 #include "services/phomemo_m_series.h"
 #include "services/prefs_store.h"
@@ -88,9 +89,15 @@ static const LabelPrinterProfile PROFILE_NIIMBOT_M2 = {
   300, LP_PROTO_NIIMBOT
 };
 
+// Nominal 38 x 30 mm on continuous B-595; physical feed adds cut allowance.
+static const LabelPrinterProfile PROFILE_BRADY_M511 = {
+  LP_MODEL_BRADY_M511, "BRADY", "M511", 38, 30, 38, 38, 30, 30, 450, 450, true, false,
+  300, LP_PROTO_BRADY
+};
+
 const LabelPrinterModel LABEL_PRINTER_MODELS[] = {
   LP_MODEL_M220, LP_MODEL_NIIMBOT_M2, LP_MODEL_M110, LP_MODEL_M110S, LP_MODEL_M100,
-  LP_MODEL_NIIMBOT_B, LP_MODEL_M120, LP_MODEL_M200, LP_MODEL_M221,
+  LP_MODEL_NIIMBOT_B, LP_MODEL_M120, LP_MODEL_M200, LP_MODEL_M221, LP_MODEL_BRADY_M511,
 };
 const int LABEL_PRINTER_MODEL_COUNT = sizeof(LABEL_PRINTER_MODELS) / sizeof(LABEL_PRINTER_MODELS[0]);
 
@@ -98,7 +105,7 @@ const int LABEL_PRINTER_MODEL_COUNT = sizeof(LABEL_PRINTER_MODELS) / sizeof(LABE
 // 26.09.2026). 40 x 20 and 30 x 20 leave no room for the code; the larger
 // ones come back with the label presets.
 const LabelMediaSize LABEL_MEDIA_SIZES[] = {
-  {40, 30}, {50, 30},
+  {40, 30}, {50, 30}, {38, 30},
 };
 const int LABEL_MEDIA_SIZE_COUNT = sizeof(LABEL_MEDIA_SIZES) / sizeof(LABEL_MEDIA_SIZES[0]);
 
@@ -139,6 +146,7 @@ static uint16_t s_want_w = 0, s_want_l = 0;
 
 const LabelPrinterProfile& labelPrinterProfile(LabelPrinterModel model) {
   switch (model) {
+    case LP_MODEL_BRADY_M511: return PROFILE_BRADY_M511;
     case LP_MODEL_M220: return PROFILE_M220;
     case LP_MODEL_M110: return PROFILE_M110;
     case LP_MODEL_M110S: return PROFILE_M110S;
@@ -160,6 +168,11 @@ static bool mediaFits(const LabelPrinterProfile& p, uint16_t w, uint16_t h) {
 
 bool labelPrinterTakesMedia(LabelPrinterModel model, uint16_t width_mm, uint16_t length_mm) {
   return mediaFits(labelPrinterProfile(model), width_mm, length_mm);
+}
+
+bool labelPrinterOffersMedia(LabelPrinterModel model, uint16_t width_mm, uint16_t length_mm) {
+  if (width_mm == 38 && length_mm == 30 && model != LP_MODEL_BRADY_M511) return false;
+  return labelPrinterTakesMedia(model, width_mm, length_mm);
 }
 
 // What is stored is taken as it is, except for two things that would leave
@@ -257,6 +270,14 @@ uint16_t labelPrinterDotsForMm(LabelPrinterModel model, uint16_t mm) {
   return (uint32_t(mm) * dpi * 10 + 127) / 254;
 }
 
+uint16_t labelPrinterRasterHeight(LabelPrinterModel model, uint16_t length_mm) {
+  if (model == LP_MODEL_BRADY_M511) {
+    const uint32_t mils = (uint32_t(length_mm) * 10000u + 127u) / 254u;
+    return mils <= UINT16_MAX ? bradyContinuousRows(uint16_t(mils)) : 0;
+  }
+  return labelPrinterDotsForMm(model, length_mm);
+}
+
 uint16_t labelPrinterRasterWidth(LabelPrinterModel model, uint16_t media_width_mm) {
   const LabelPrinterProfile& p = labelPrinterProfile(model);
   if (p.model == LP_MODEL_NONE) return 0;
@@ -269,6 +290,7 @@ uint16_t labelPrinterRasterWidth(LabelPrinterModel model, uint16_t media_width_m
 // Every Phomemo head is at least as wide as its widest stock, so there this
 // is the plain conversion; a 50 mm roll on a 48 mm head prints 48 mm of it.
 uint16_t labelPrinterContentWidth(LabelPrinterModel model, uint16_t media_width_mm) {
+  if (model == LP_MODEL_BRADY_M511) return 450;
   const uint16_t dots = labelPrinterDotsForMm(model, media_width_mm);
   const uint16_t row = labelPrinterRasterWidth(model, media_width_mm);
   return dots > row ? row : dots;
@@ -311,7 +333,7 @@ bool labelPrinterRasterFits(LabelPrinterModel model, const LabelRaster& image,
   return mediaFits(p, media_width_mm, media_length_mm) &&
          image.width == labelPrinterRasterWidth(model, media_width_mm) &&
          nearDots(image.content_width, labelPrinterContentWidth(model, media_width_mm)) &&
-         nearDots(image.height, labelPrinterDotsForMm(model, media_length_mm));
+         nearDots(image.height, labelPrinterRasterHeight(model, media_length_mm));
 }
 
 // What the transport says, in the printer's terms; both drivers share it.
@@ -400,15 +422,13 @@ int labelPrintResultString(LabelPrintResult r) {
 // The next stock size the model can take, after the current one; the first
 // fitting one when the current one is not in the table.
 void labelPrinterNextMedia(LabelPrinterConfig& c) {
-  const LabelPrinterProfile& p = labelPrinterProfile(c.model);
   int at = -1;
   for (int i = 0; i < LABEL_MEDIA_SIZE_COUNT; i++)
     if (LABEL_MEDIA_SIZES[i].width_mm == c.media_width_mm &&
         LABEL_MEDIA_SIZES[i].length_mm == c.media_length_mm) { at = i; break; }
   for (int step = 1; step <= LABEL_MEDIA_SIZE_COUNT; step++) {
     const LabelMediaSize& s = LABEL_MEDIA_SIZES[(at + step) % LABEL_MEDIA_SIZE_COUNT];
-    if (s.width_mm >= p.min_width_mm && s.width_mm <= p.max_width_mm &&
-        s.length_mm >= p.min_length_mm && s.length_mm <= p.max_length_mm) {
+    if (labelPrinterOffersMedia(c.model, s.width_mm, s.length_mm)) {
       c.media_width_mm = s.width_mm;
       c.media_length_mm = s.length_mm;
       return;

@@ -209,13 +209,13 @@ static void showMediaPicker() {
   int n = 0, current = -1;
   for (int i = 0; i < LABEL_MEDIA_SIZE_COUNT; i++) {
     const LabelMediaSize& s = LABEL_MEDIA_SIZES[i];
-    if (!labelPrinterTakesMedia(c.model, s.width_mm, s.length_mm)) continue;
+    if (!labelPrinterOffersMedia(c.model, s.width_mm, s.length_mm)) continue;
     if (s.width_mm == c.media_width_mm && s.length_mm == c.media_length_mm) current = n;
     addMediaCard(cards, &n, s, true);
   }
   for (int i = 0; i < LABEL_MEDIA_PLANNED_COUNT && n < CHOICE_GRID_MAX; i++) {
     const LabelMediaSize& s = LABEL_MEDIA_SIZES_PLANNED[i];
-    if (!labelPrinterTakesMedia(c.model, s.width_mm, s.length_mm)) continue;
+    if (!labelPrinterOffersMedia(c.model, s.width_mm, s.length_mm)) continue;
     cards[n].tag = CHOICE_TAG_WARN;
     cards[n].tag_text = STR_PRN_MEDIA_NO_LAYOUT;
     addMediaCard(cards, &n, s, false);
