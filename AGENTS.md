@@ -21,6 +21,7 @@ This file, the `esp32-brady-test` env and anything under `fork/` are fork-only. 
 - Treat the hacs-brady spec as unverified: its README says raster polarity and VGL framing were never captured from a live M211. What the real printer does wins. Record every confirmed or corrected fact.
 
 ## Checks (all must pass before a PR)
+- The scale build must use the committed `dependencies.lock`; if it re-solves dependencies, stop rather than committing a new lock.
 - `scripts/check.sh`
 - `python3 scripts/check_conventions.py` (the baseline may stay or fall, never rise)
 - `python3 test/<file>.py` for every file in `test/`, plus new host tests for pure logic (packet framing, GUID byte order, VGL encoding)

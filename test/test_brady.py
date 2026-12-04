@@ -23,7 +23,10 @@ static BradySession* active_session=nullptr;
 static void queueStatus(const char* text);
 bool bleTalkConnected(){return connected;}
 bool bleTalkRxOverflowed(){return false;}
-BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint& ep,BleProgressFn){opened_write=ep.write_uuid;connected=true;return BLE_WRITE_OK;}
+BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint& ep,BleProgressFn){
+ assert(ep.retry_connect_timeout==(std::string(ep.write_uuid)==BRADY_REQUEST));
+ opened_write=ep.write_uuid;connected=true;return BLE_WRITE_OK;
+}
 BleWriteResult bleTalkClose(){connected=false;return BLE_WRITE_OK;}
 bool bleTalkSelectWrite(const char* uuid,bool){selected=uuid;return connected;}
 bool bleTalkSend(const uint8_t* data,size_t){
@@ -263,6 +266,7 @@ int main(){
  before=sends;assert(bradyOpen("address",{nullptr,false},s,BRADY_UNKNOWN)==BRADY_INVALID_STATUS);
  assert(!s.open && !connected && sends==before);
  BradyStatus m511{};m511.model=BRADY_M511;m511.width=450;strcpy(m511.cartridge,"72");
+ strcpy(m511.y_number,"5153508");
  std::vector<uint8_t> mp(57,0);LabelRaster mr{450,1,57,mp.data(),mp.size(),450};
  for(unsigned kind=0;kind<3;++kind){
   std::fill(mp.begin(),mp.end(),kind==0?0:kind==1?255:170);mp.back()&=0xc0;
@@ -280,6 +284,11 @@ int main(){
   else {assert(vgl[pos]==0x81 && vgl[pos+1]==4);assert(vgl[pos+2]==(kind?255:127));assert(vgl[pos+5]==(kind?193:65));}
   assert(!bradyVgl(mr,m511,wire,vgl.data(),n-1));
  }
+ strcpy(m511.y_number,"unknown");
+ assert(!bradyVgl(mr,m511,wire,vgl.data(),vgl.size()));
+ m511.y_number[0]=0;
+ assert(!bradyVgl(mr,m511,wire,vgl.data(),vgl.size()));
+ strcpy(m511.y_number,"5153508");
  m511.omit_part=true;
  n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
  assert(vgl[36]==13 && vgl[37]==2 && vgl[38]=='D');
@@ -297,12 +306,12 @@ int main(){
  before=sends;
  incoming=packet("{\"PropertyGetResponses\":[{\"ID\":\"004D\",\"Value\":\"123456\",\"Status\":\"Successful\"}]}");
  assert(bradyPrint(s,mr,"identity-before-send")==BRADY_INVALID_STATUS && sends==before);
- s.refresh_needed=false;
+ s.refresh_needed=false;strcpy(s.status.y_number,"5153508");
  change_early=true;const unsigned sent_before=print_sends;
  std::vector<uint8_t> many(57*10,0xaa);for(unsigned i=56;i<many.size();i+=57)many[i]&=0xc0;
  LabelRaster multi{450,10,57,many.data(),many.size(),450};
  assert(bradyPrint(s,multi,"early-change")==BRADY_UNCONFIRMED && print_sends==sent_before+1);
- change_early=false;s.refresh_needed=false;
+ change_early=false;s.refresh_needed=false;strcpy(s.status.y_number,"5153508");
  change_during_print=true;assert(bradyPrint(s,mr,"media-during-print")==BRADY_UNCONFIRMED);
  change_during_print=false;s.status.width=1500;s.refresh_needed=false;
  terminal=2;assert(bradyPrint(s,mr,"stale")==BRADY_UNCONFIRMED);

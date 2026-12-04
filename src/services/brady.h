@@ -15,6 +15,11 @@
 //  General media units and physical feed remain unverified. No UI profile.
 // ============================================================
 
+// Measured black-box continuous-page sizing; die-cut geometry stays at 300 dpi.
+inline unsigned bradyContinuousRows(uint16_t nominal_mils) {
+  return (uint32_t(nominal_mils)*288u+500u)/1000u;
+}
+
 constexpr size_t BRADY_MAX_JOB_BYTES = 32768;
 constexpr size_t BRADY_PICL_BYTES = 4096;
 enum BradyResult : uint8_t {
@@ -76,6 +81,8 @@ size_t bradyChunkNext(BradyChunks& chunks, uint8_t* out, size_t capacity);
 size_t bradyPiclPacket(const char* json, uint8_t* out, size_t capacity);
 bool bradyReceive(BradySession& session, const uint8_t* data, size_t length);
 bool bradyReady(const BradyStatus& status);
+// Only our captured supply identity has a verified PartName mapping.
+const char* bradyPartName(const BradyStatus& status);
 size_t bradyVgl(const LabelRaster& image, const BradyStatus& status, const char* job_name,
                uint8_t* out, size_t capacity);
 BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& session,

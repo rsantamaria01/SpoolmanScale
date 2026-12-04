@@ -2739,6 +2739,14 @@ const char* const STRINGS[][3] = {
     "Étiquette" },  // STR_PRN_MEDIA
   { "%u x %u mm", "%u x %u mm",
     "%u x %u mm" },  // STR_PRN_MEDIA_FMT
+  { "38 mm endlos", "38 mm continuous",
+    "38 mm continu" },  // STR_PRN_CONTINUOUS
+  { "38 x 30 mm nominal", "38 x 30 mm nominal",
+    "38 x 30 mm nominal" },  // STR_PRN_NOMINAL
+  { "Zuletzt geprüft (getrennt)", "Last checked (disconnected)",
+    "Dernier état (hors ligne)" },  // STR_PRN_OBSERVED
+  { "Medium prüfen", "Check media",
+    "Voir support" },  // STR_PRN_CHECK_MEDIA
   { "Testdruck", "Test print",
     "Test d'impression" },  // STR_PRN_TEST
   { "Rahmen, Name und QR-Code auf dem eingelegten Etikett", "Frame, name and QR code on the loaded label",
@@ -2751,6 +2759,9 @@ const char* const STRINGS[][3] = {
     "Aucune imprimante." },  // STR_PRN_ERR_NO_PRINTER
   { "Das Etikett konnte nicht gerendert werden.", "The label could not be rendered.",
     "Étiquette non générée." },  // STR_PRN_ERR_RASTER
+  { "QR-Code passt nicht in diese Anordnung. Standard oder kuerzeren Code versuchen.",
+    "QR does not fit this arrangement. Try Standard or a shorter code.",
+    "QR trop grand pour cette disposition. Essayez Standard ou un code plus court." },  // STR_PRN_ERR_QR_FIT
   { "Das Etikett ist breiter als der Druckkopf.", "The label is wider than the print head.",
     "Étiquette plus large que la tête." },  // STR_PRN_ERR_TOO_WIDE
   { "Das Etikett passt nicht zum eingelegten Format.", "The label does not match the loaded stock.",
@@ -2760,6 +2771,9 @@ const char* const STRINGS[][3] = {
   { "Der Drucker antwortet nicht. Ist er eingeschaltet und in Reichweite?",
     "The printer does not answer. Is it on and in range?",
     "L'imprimante ne répond pas. Allumée et à portée ?" },  // STR_PRN_ERR_CONNECT
+  { "M511 antwortet nicht. Drucker pruefen und per Taste wecken. Danach erneut versuchen.",
+    "M511 does not answer. Check the printer and press its button to wake it, then try again.",
+    "M511 sans réponse. Vérifiez et réveillez-la avec son bouton, puis réessayez." },  // STR_PRN_ERR_BRADY_CONNECT
   { "Das Gerät ist kein Phomemo-Drucker.", "The device is not a Phomemo printer.",
     "Pas une imprimante Phomemo." },  // STR_PRN_ERR_NOT_PRINTER
   { "Die Verbindung ließ sich nicht trennen. Bitte neu starten.",

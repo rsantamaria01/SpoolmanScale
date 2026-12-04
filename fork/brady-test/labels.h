@@ -48,10 +48,6 @@ inline bool bradySpoolQr(LabelRaster& image, unsigned x, unsigned y, unsigned sc
     }
   return true;
 }
-// Match observed SDK continuous-page sizing; PICL die-cut conversion stays at 300 dpi.
-inline unsigned bradyContinuousRows(uint16_t nominal_mils) {
-  return (uint32_t(nominal_mils)*288u+500u)/1000u;
-}
 inline bool bradyLabelHasQr(const BradyStatus& status) {
   return status.model == BRADY_M511 && status.width >= 280 && (!status.height || status.height >= 213);
 }

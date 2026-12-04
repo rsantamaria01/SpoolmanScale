@@ -9,6 +9,7 @@
 #include "services/user_options.h"
 
 bool g_ble_enabled = true;
+void labelPrinterInvalidateStatus() {} // The bench has no cached printer UI state.
 bool backendListBusy() { return false; }
 void crumbSet(const char*) {}
 void logSD(const char* text) { Serial.println(text); }

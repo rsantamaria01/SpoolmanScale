@@ -13,7 +13,10 @@ void webPrinterModelOptions(String& h, const LabelPrinterConfig& c) {
     if (c.model == m) h += F(" selected");
     h += F(">");
     h += p.brand; h += ' '; h += p.name;
-    if (p.experimental) { h += ' '; h += T(STR_PRN_EXPERIMENTAL); }
+    if (p.experimental) {
+      h += ' ';
+      h += T(m == LP_MODEL_BRADY_M511 ? STR_PRN_TAG_EXPERIMENTAL : STR_PRN_EXPERIMENTAL);
+    }
     h += F("</option>");
   }
 }
@@ -28,8 +31,13 @@ void webPrinterMediaOptions(String& h, const LabelPrinterConfig& c) {
     h += String(s.width_mm); h += 'x'; h += String(s.length_mm);
     h += F("'");
     if (cur) h += F(" selected");
+    h += F(" data-brady='"); h += s.width_mm == 38 ? '1' : '0'; h += '\'';
+    if ((s.width_mm == 38) != (c.model == LP_MODEL_BRADY_M511)) h += F(" hidden disabled");
     h += F(">");
-    h += String(s.width_mm); h += F(" x "); h += String(s.length_mm); h += F(" mm</option>");
+    if (s.width_mm == 38) {
+      h += T(STR_PRN_CONTINUOUS); h += F(" ("); h += T(STR_PRN_NOMINAL); h += ')';
+    } else { h += String(s.width_mm); h += F(" x "); h += String(s.length_mm); h += F(" mm"); }
+    h += F("</option>");
   }
   if (!listed) {
     // A size set elsewhere and not in the table: shown so it is not

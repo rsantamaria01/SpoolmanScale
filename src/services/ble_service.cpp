@@ -12,6 +12,7 @@
 #include "services/backend_job.h"
 #include "services/breadcrumb.h"
 #include "services/prefs_store.h"
+#include "services/label_printer.h"
 #include "services/user_options.h"
 
 // A scan runs in slices so the loading overlay can be advanced between them.
@@ -51,6 +52,7 @@ bool bleEnabled() { return g_ble_enabled; }
 bool bleStackStuck() { return s_stuck; }
 
 void bleSetEnabled(bool on) {
+  if (!on) labelPrinterInvalidateStatus();
   g_ble_enabled = on;
   prefsPutBool(BLE_PREFS_KEY, on);
 }
@@ -577,7 +579,7 @@ static bool talkStackUp(BleProgressFn progress) {
 }
 
 static bool talkConnect(NimBLEClient* client, const NimBLEAddress& found,
-                        const char* address, BleProgressFn progress) {
+                        const char* address, BleProgressFn progress, bool retry_timeout) {
   crumbSet("ble connect");
   s_phase = BLE_PHASE_CONNECT;
   if (progress) progress();
@@ -585,6 +587,13 @@ static bool talkConnect(NimBLEClient* client, const NimBLEAddress& found,
     if (client->connect(found)) return true;
     const int rc = client->getLastError();
     logSDf("BLE: connect to %s failed, rc=%d (try %d/%d)", address, rc, attempt, BLE_CONNECT_TRIES);
+    if (rc == BLE_HS_ETIMEOUT && retry_timeout) {
+      retry_timeout = false;
+      logSD("BLE: connection timeout, one extra attempt before protocol writes");
+      delay(1000);
+      --attempt; // separate allowance; preserve the existing rc574 retry budget
+      continue;
+    }
     if (rc != BLE_ERR_CONN_NOT_ESTABLISHED) return false;
     delay(BLE_CONNECT_RETRY_MS);
   }
@@ -672,7 +681,8 @@ BleWriteResult bleTalkOpen(const char* address, const BleTalkEndpoint& ep, BlePr
   NimBLEClient* client = NimBLEDevice::createClient();
   if (!client) { logSD("BLE: no client"); talkAbort(nullptr); return BLE_WRITE_INIT_FAILED; }
   client->setConnectTimeout(BLE_CONNECT_TIMEOUT_MS);
-  if (!talkConnect(client, NimBLEAddress(found.address, found.address_type), address, progress)) {
+  if (!talkConnect(client, NimBLEAddress(found.address, found.address_type), address, progress,
+                   ep.retry_connect_timeout)) {
     talkAbort(client);
     return BLE_WRITE_CONNECT_FAILED;
   }
