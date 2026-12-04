@@ -49,14 +49,15 @@ static void printLabel(bool spool) {
   if (ready != BRADY_OK) { result(ready); return; }
   BradyStatus geometry = session.status;
   if (!bradyGeometryExperiment(session.status,geometry)) { result(BRADY_INVALID_STATUS); return; }
-  uint8_t* pixels = static_cast<uint8_t*>(malloc(8192));
+  uint8_t* pixels = static_cast<uint8_t*>(malloc(BRADY_MAX_JOB_BYTES));
   LabelRaster image{};
-  if (!pixels || !bradyTestLabel(geometry,spool,{pixels,8192},image)) {
+  if (!pixels || !bradyTestLabel(geometry,spool,{pixels,BRADY_MAX_JOB_BYTES},image)) {
     free(pixels); result(BRADY_INVALID_RASTER); return;
   }
   char name[21]; snprintf(name,sizeof(name),"%08lx-%08lx",(unsigned long)boot_id,(unsigned long)++job_id);
   Serial.printf("Printing %s, job=%s, %ux%u dots\n",spool?"MAKER / PLA / BLUE / 123":"border / 1 mm grid / BRADY OK",
                 name,image.width,image.height);
+  if (spool && session.status.model == BRADY_M511) Serial.println("QR payload: WEB+SPOOLMAN:S-123");
   result(bradyPrint(session,image,name,&geometry));
   free(pixels);
 }
@@ -76,9 +77,18 @@ static void command(const char* line) {
     Serial.printf("Scan: %d devices\n",count);
     for (int i=0;i<count;++i) Serial.printf("%s %s RSSI=%d\n",devices[i].address,devices[i].name,devices[i].rssi);
   } else if (strncmp(line,"connect ",8) == 0) {
-    if (!identity_ok || !addressValid(line+8)) { Serial.println("Identity unavailable or invalid address"); return; }
-    const BradyResult r = bradyOpen(line+8,{ownership,first_claim},session);
-    if (session.open) first_claim=false;
+    if (session.open) { Serial.println("Disconnect before connecting"); return; }
+    if (!addressValid(line+8)) { Serial.println("Invalid address"); return; }
+    BleDevice device{}; BleScanConfig config{};
+    config.service_uuid="fd1c"; config.preferred=line+8;
+    const int count=bleScan(&device,1,config);
+    const BradyModel model=count==1 && strcasecmp(device.address,line+8)==0
+        ? bradyModelFromName(device.name) : BRADY_UNKNOWN;
+    if (model==BRADY_UNKNOWN) { Serial.println("Printer missing or unknown BLE name; not connecting"); return; }
+    if (model==BRADY_M211 && !identity_ok) { Serial.println("Identity unavailable"); return; }
+    Serial.printf("Model %s, dpi=%u\n",model==BRADY_M511?"M511":"M211",bradyDpi(model));
+    const BradyResult r = bradyOpen(line+8,{ownership,first_claim},session,model);
+    if (session.open && model==BRADY_M211) first_claim=false;
     result(r);showStatus();
     if (r==BRADY_OWNERSHIP) Serial.println("Close Brady app; hold printer power 5 s until Bluetooth LED pulses");
   } else if (strcmp(line,"status")==0) { result(bradyStatus(session,1000));showStatus(); }
@@ -99,7 +109,7 @@ void setup() {
     prefs.end();Serial.println("BLE enabled for next boot; restarting once");delay(100);ESP.restart();
   }
   identity_ok=loadIdentity();boot_id=esp_random();
-  Serial.printf("M211 harness ready; persisted ownership %s; no automatic print\n",identity_ok?"OK":"FAILED");
+  Serial.printf("M211/M511 harness ready; persisted ownership %s; no automatic print\n",identity_ok?"OK":"FAILED");
 }
 void loop() {
   static char line[80]; static size_t used=0; static bool overflow=false;

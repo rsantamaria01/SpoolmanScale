@@ -46,12 +46,33 @@ int main(){
  s.width=125;s.height=10;assert(!bradyTestLabel(s,true,{bytes.data()+1,8192},image));
  s.height=240;assert(!bradyTestLabel(s,false,{bytes.data()+1,100},image));
  s.width=0;assert(!bradyTestLabel(s,false,{bytes.data()+1,8192},image));
+ assert(bradyGridDot(1,BRADY_M511)==12 && bradyGridDot(10,BRADY_M511)==118);
+ s={};s.model=BRADY_M511;s.width=450;
+ bytes.assign(32770,0x55);
+ assert(bradyTestLabel(s,false,{bytes.data()+1,32768},image));
+ assert(image.width==450 && image.height==83 && bytes.front()==0x55 && bytes.back()==0x55);
+ assert(bradyTestLabel(s,true,{bytes.data()+1,32768},image));
+ assert(image.height==236);
+ uint8_t qr[qrcodegen_BUFFER_LEN_FOR_VERSION(1)],temp[sizeof(qr)];
+ assert(qrcodegen_encodeText("WEB+SPOOLMAN:S-123",temp,qr,qrcodegen_Ecc_MEDIUM,1,1,qrcodegen_Mask_AUTO,true));
+ for(unsigned y=0;y<116;++y)for(unsigned x=0;x<116;++x){
+  const bool pixel=image.pixels[(60+y)*57+(324+x)/8]&(0x80u>>((324+x)%8));
+  assert(pixel==qrcodegen_getModule(qr,int(x/4)-4,int(y/4)-4));
+ }
+ assert(bytes.front()==0x55 && bytes.back()==0x55);
+ for(unsigned y=0;y<image.height;++y)assert(!(image.pixels[(y+1)*57-1]&0x3f));
+ assert(!bradySpoolQr(image,449,0,4));
+ assert(!bradySpoolQr(image,0,0,0));
+ s.width=100;assert(!bradyTestLabel(s,true,{bytes.data()+1,32768},image));
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:
     cpp=Path(tmp)/"test.cpp"
     cpp.write_text(source)
     binary=Path(tmp)/"test"
-    subprocess.run(["c++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(root),"-I",str(root/"src"),str(cpp),"-o",str(binary)],check=True)
+    qr_dir = root/".pio/libdeps/wt32-sc01-plus/lvgl/src/extra/libs/qrcode"
+    obj = Path(tmp)/"qr.o"
+    subprocess.run(["cc","-std=c99","-I",str(qr_dir),"-c",str(root/"fork/brady-test/qr.c"),"-o",str(obj)],check=True)
+    subprocess.run(["c++","-std=c++17","-Wall","-Wextra","-Werror","-I",str(root),"-I",str(root/"src"),"-I",str(qr_dir),str(cpp),str(obj),"-o",str(binary)],check=True)
     subprocess.run([str(binary)],check=True)
 print("Brady label tests passed")
