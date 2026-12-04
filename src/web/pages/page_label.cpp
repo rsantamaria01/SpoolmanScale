@@ -491,6 +491,7 @@ static void scriptFunctions(String& h) {
   // CSS pixels per millimetre of label in the preview.
   h += F(",PPM=8");
   h += F(";let S=null,shown='',timer=0,srcKey='',K=0,previewUrl='',previewRequest=0;"
+         "let stateRequest=0,loading=false,posting=false;"
          // The kind last looked at, per browser: a convenience, not state.
          "try{K=localStorage.getItem('lbkind')==='1'?1:0;}catch(e){}"
          "function q(){return '?kind='+K;}");
@@ -554,13 +555,22 @@ static void scriptFunctions(String& h) {
          "$('lpb').disabled=!d.spool||!d.canPrint;"
          "$('ll').textContent=(d.lastPrint||'')+(d.lastReason?' ('+d.lastReason+')':'');"
          "$('llr').style.display=d.lastPrint?'':'none';"
-         "pic(d);"
-         // The dates come from the server a moment later; a new spool on the
-         // pad shows up on the next look.
-         "const busy=!d.dates||d.fm==='loading'||d.prev==='loading';"
-         "clearTimeout(timer);timer=setTimeout(load,busy?1500:5000);}"
-         "function load(){if(document.hidden)return;"
-         "getJson('/api/label'+q()).then(function(d){if(d&&d.kind===K)paint(d);});}"
+         "pic(d);}"
+         // Coalesce refreshes and discard responses from before a change or POST.
+         // Reschedule even when getJson returns null after a network failure.
+         "function load(){const request=++stateRequest;clearTimeout(timer);"
+         "if(document.hidden||posting||loading)return;loading=true;"
+         "getJson('/api/label'+q()).then(function(d){try{"
+         "if(request===stateRequest&&d&&d.kind===K)paint(d);"
+         "}finally{loading=false;if(request!==stateRequest){load();return;}"
+         "const busy=S&&(!S.dates||S.fm==='loading'||S.prev==='loading');"
+         "if(!document.hidden&&!posting)timer=setTimeout(load,busy?1500:5000);}});}"
+         "function printLabel(){if(posting)return;posting=true;++stateRequest;clearTimeout(timer);"
+         "$('lpb').disabled=true;"
+         "postFlash('/api/label/print'+q(),'','lpb-s',4000).then(function(r){posting=false;"
+         "if(r.ok){$('ll').textContent=r.text;$('llr').style.display='';"
+         "if(S){S.lastPrint=r.text;S.lastReason='';}}"
+         "$('lpb').disabled=!S||!S.spool||!S.canPrint;load();});}"
          "function save(p,f,o){"
          "postFlash('/api/label'+q(),p+','+f+','+o,'ls-s',2500).then(load);}");
 }
@@ -595,10 +605,8 @@ static void scriptBindings(String& h) {
          // screen pixels; at any other factor they come out uneven.
          "var f=i.clientWidth*(window.devicePixelRatio||1)/i.naturalWidth;"
          "i.style.imageRendering=f>=1&&Math.abs(f-Math.round(f))<0.05?'pixelated':'auto';});"
-         // The print takes about ten seconds on the scale; the verdict is
-         // fetched after that and shown on the last line.
-         "$('lpb').addEventListener('click',function(){"
-         "postFlash('/api/label/print'+q(),'','lpb-s',4000).then(function(){setTimeout(load,12000);});});"
+         // Poll for the actual verdict instead of guessing how long printing takes.
+         "$('lpb').addEventListener('click',printLabel);"
          "document.addEventListener('visibilitychange',load);"
          "load();"
          "</script>");
@@ -765,6 +773,7 @@ static void routes(WebServer &srv) {
     if (!bleEnabled()) { srv.send(409, "text/plain", T(STR_PRN_ERR_BLE_OFF)); return; }
     if (bleStackStuck()) { srv.send(409, "text/plain", T(STR_PRN_ERR_STUCK)); return; }
     const LabelKind kind = kindOf(srv);
+    printerLabelQueued();
     if (kind == LABEL_KIND_FILAMENT) print_last_filament_label_pending = true;
     else print_last_label_pending = true;
     logSDf("Web: %s label print for spool #%d requested",

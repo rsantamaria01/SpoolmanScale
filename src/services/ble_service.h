@@ -122,6 +122,7 @@ struct BleTalkEndpoint {
   uint8_t need_props;
   const char* write_uuid = nullptr;
   const char* notify_uuid = nullptr;  // explicit response supports indications too
+  bool retry_connect_timeout = false; // one extra attempt before any protocol bytes
 };
 // Explicit selection stays in the opened service; failure clears the write target.
 // Acknowledged writes are never replayed after an ambiguous failure.

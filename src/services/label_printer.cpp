@@ -399,7 +399,7 @@ LabelPrinterObservedStatus labelPrinterObservedStatus(const LabelPrinterConfig& 
 static LabelPrintResult bradyResult(BradyResult result, bool media) {
   if (result == BRADY_OK) return media ? LP_OK : LP_MEDIA_MISMATCH;
   if (result == BRADY_UNCONFIRMED) return LP_SENT_UNCONFIRMED;
-  if (result == BRADY_TRANSPORT) return LP_BLE_CONNECT;
+  if (result == BRADY_TRANSPORT) return LP_BRADY_CONNECT;
   if (result == BRADY_INVALID_STATUS) return LP_MEDIA_MISMATCH;
   if (result == BRADY_INVALID_RASTER) return LP_BAD_RASTER;
   return LP_PRN_ERROR;
@@ -480,6 +480,7 @@ int labelPrintResultString(LabelPrintResult r) {
     case LP_BLE_INIT:           return bleStackAvailable() ? STR_BT_INIT_FAILED
                                                            : STR_PRN_ERR_BLE_RESTART;
     case LP_BLE_CONNECT:        return STR_PRN_ERR_CONNECT;
+    case LP_BRADY_CONNECT:      return STR_PRN_ERR_BRADY_CONNECT;
     case LP_BLE_CHARACTERISTIC: return STR_PRN_ERR_NOT_PRINTER;
     case LP_BLE_STUCK:          return STR_PRN_ERR_STUCK;
     case LP_SENT_UNCONFIRMED:   return STR_PRN_UNCONF_MSG;

@@ -50,6 +50,7 @@ int printerLastTestResult() { return s_last_test; }
 
 static int s_last_label = -1;
 int printerLastLabelResult() { return s_last_label; }
+void printerLabelQueued() { s_last_label = STR_W_P_QUEUED; }
 
 // Where the back button leads: the print sheet, when that opened the screen.
 static bool s_back_to_sheet = false;
@@ -122,6 +123,7 @@ void printerPrintLastLabel(LabelKind kind) {
   printerOffsetFlush();
   SpoolLabelData spool{};
   if (!labelSpoolLast(&spool)) {
+    s_last_label = STR_PRN_ERR_NO_SPOOL;
     showInfoPopup(STR_PRN_TITLE, STR_PRN_ERR_NO_SPOOL, INFO_WARN);
     return;
   }
@@ -265,7 +267,8 @@ void buildPrinterScreen() {
   // The model, picked from a grid.
   { char buf_t[40]; copyT(buf_t, sizeof(buf_t), STR_PRN_MODEL);
     char buf_s[64];
-    if (p.experimental) snprintf(buf_s, sizeof(buf_s), "%s %s  %s", p.brand, p.name, T(STR_PRN_EXPERIMENTAL));
+    if (p.experimental) snprintf(buf_s, sizeof(buf_s), "%s %s  %s", p.brand, p.name,
+        T(c.model == LP_MODEL_BRADY_M511 ? STR_PRN_TAG_EXPERIMENTAL : STR_PRN_EXPERIMENTAL));
     else snprintf(buf_s, sizeof(buf_s), "%s %s", p.brand, p.name);
     lv_obj_t *btn = makeListBtn(list, LV_SYMBOL_SETTINGS, buf_t, buf_s);
     lv_obj_add_event_cb(btn, [](lv_event_t *e){

@@ -109,6 +109,7 @@ enum LabelPrintResult : uint8_t {
   LP_MODEL_UNKNOWN,     // an id the table does not have; it is in the log
   LP_SERVER_LABEL,      // the server did not draw the chosen preset; why is in the log
   LP_QR_NO_FIT,         // a requested QR cannot fit the M511 arrangement
+  LP_BRADY_CONNECT,     // M511 session unavailable; check/wake the printer
 };
 
 struct LabelPrinterObservedStatus {

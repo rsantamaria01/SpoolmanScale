@@ -13,7 +13,10 @@ void webPrinterModelOptions(String& h, const LabelPrinterConfig& c) {
     if (c.model == m) h += F(" selected");
     h += F(">");
     h += p.brand; h += ' '; h += p.name;
-    if (p.experimental) { h += ' '; h += T(STR_PRN_EXPERIMENTAL); }
+    if (p.experimental) {
+      h += ' ';
+      h += T(m == LP_MODEL_BRADY_M511 ? STR_PRN_TAG_EXPERIMENTAL : STR_PRN_EXPERIMENTAL);
+    }
     h += F("</option>");
   }
 }

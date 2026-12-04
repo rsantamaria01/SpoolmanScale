@@ -2771,6 +2771,9 @@ const char* const STRINGS[][3] = {
   { "Der Drucker antwortet nicht. Ist er eingeschaltet und in Reichweite?",
     "The printer does not answer. Is it on and in range?",
     "L'imprimante ne répond pas. Allumée et à portée ?" },  // STR_PRN_ERR_CONNECT
+  { "M511 antwortet nicht. Drucker pruefen und per Taste wecken. Danach erneut versuchen.",
+    "M511 does not answer. Check the printer and press its button to wake it, then try again.",
+    "M511 sans réponse. Vérifiez et réveillez-la avec son bouton, puis réessayez." },  // STR_PRN_ERR_BRADY_CONNECT
   { "Das Gerät ist kein Phomemo-Drucker.", "The device is not a Phomemo printer.",
     "Pas une imprimante Phomemo." },  // STR_PRN_ERR_NOT_PRINTER
   { "Die Verbindung ließ sich nicht trennen. Bitte neu starten.",

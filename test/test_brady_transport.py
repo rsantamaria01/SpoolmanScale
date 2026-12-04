@@ -27,6 +27,7 @@ inline size_t heap_caps_get_largest_free_block(int){return 100000;}
 using nvs_handle_t=int;
 #define NVS_READONLY 0
 #define ESP_OK 0
+#define BLE_HS_ETIMEOUT 13
 inline int nvs_open(const char*,int,int*){return 0;}
 inline int nvs_get_u8(int,const char*,uint8_t* p){*p=1;return 0;}
 inline void nvs_close(int){}
@@ -85,9 +86,14 @@ struct NimBLERemoteService {
 };
 struct NimBLEClient {
  bool connected=false; std::vector<NimBLERemoteService*> services;
- void setConnectTimeout(int){} bool connect(const NimBLEAddress&){connected=true;return true;}
+ std::vector<int> errors; unsigned attempts=0; int last_error=0,timeout=0;
+ void setConnectTimeout(int n){timeout=n;}
+ bool connect(const NimBLEAddress&){
+   last_error=attempts<errors.size()?errors[attempts]:0;++attempts;
+   connected=last_error==0;return connected;
+ }
  bool isConnected(){return connected;} void disconnect(){connected=false;}
- int getLastError(){return 1;} uint16_t getMTU(){return 185;}
+ int getLastError(){return last_error;} uint16_t getMTU(){return 185;}
  const auto& getServices(bool){return services;}
  NimBLERemoteService* getService(const NimBLEUUID& u){for(auto s:services)if(s->getUUID()==u)return s;return nullptr;}
 };
@@ -126,6 +132,30 @@ int main(){
  explicit_ep.notify_uuid="missing";
  assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_NO_CHARACTERISTIC);
  explicit_ep.notify_uuid="reply";
+ // Timeout retry is opt-in, pre-connection only, and bounded independently of rc574.
+ auto& client=NimBLEDevice::client;
+ client.errors={13,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_CONNECT_FAILED && client.attempts==1);
+ explicit_ep.retry_connect_timeout=true;
+ client.errors={13,0};client.attempts=0;const auto before=clock_ms;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_OK && client.attempts==2);
+ assert(clock_ms-before>=1000 && client.timeout==8000 && claim.writes==0);
+ bleTalkClose();
+ client.errors={13,13,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_CONNECT_FAILED && client.attempts==2);
+ assert(claim.writes==0 && !bleTalkConnected());
+ client.errors={574,574,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_OK && client.attempts==3);
+ bleTalkClose();
+ client.errors={574,574,13,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_OK && client.attempts==4);
+ bleTalkClose();
+ client.errors={1,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_CONNECT_FAILED && client.attempts==1);
+ explicit_ep.retry_connect_timeout=false;
+ client.errors={574,574,574,0};client.attempts=0;
+ assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_CONNECT_FAILED && client.attempts==3);
+ client.errors.clear();client.attempts=0;
  assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_OK);
  assert(reply.subscribed && !reply.notifications);
  uint8_t flood[600]{};
@@ -134,6 +164,7 @@ int main(){
  assert(bleTalkRead(flood,sizeof(flood),0)==0);
  assert(bleTalkRxOverflowed());
  bleTalkClose();
+ explicit_ep.retry_connect_timeout=true;
  assert(bleTalkOpen(addr,explicit_ep,nullptr)==BLE_WRITE_OK);
  assert(!bleTalkRxOverflowed());
  assert(bleTalkSelectWrite("claim",true));

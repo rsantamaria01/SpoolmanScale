@@ -369,7 +369,8 @@ BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, Brad
   uint8_t bytes[17];
   if (model == BRADY_M211 && !bradyOwnershipBytes(ownership,bytes)) return BRADY_OWNERSHIP;
   const BleTalkEndpoint ep{BRADY_SERVICE,BLE_PROP_WRITE,
-                          model == BRADY_M211 ? BRADY_SESSION : BRADY_REQUEST,BRADY_RESPONSE};
+                          model == BRADY_M211 ? BRADY_SESSION : BRADY_REQUEST,BRADY_RESPONSE,
+                          model == BRADY_M511};
   if (bleTalkOpen(address,ep,nullptr) != BLE_WRITE_OK) return BRADY_TRANSPORT;
   s.open = true;
   logSD("Brady: connected");

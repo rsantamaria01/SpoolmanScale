@@ -23,7 +23,10 @@ static BradySession* active_session=nullptr;
 static void queueStatus(const char* text);
 bool bleTalkConnected(){return connected;}
 bool bleTalkRxOverflowed(){return false;}
-BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint& ep,BleProgressFn){opened_write=ep.write_uuid;connected=true;return BLE_WRITE_OK;}
+BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint& ep,BleProgressFn){
+ assert(ep.retry_connect_timeout==(std::string(ep.write_uuid)==BRADY_REQUEST));
+ opened_write=ep.write_uuid;connected=true;return BLE_WRITE_OK;
+}
 BleWriteResult bleTalkClose(){connected=false;return BLE_WRITE_OK;}
 bool bleTalkSelectWrite(const char* uuid,bool){selected=uuid;return connected;}
 bool bleTalkSend(const uint8_t* data,size_t){

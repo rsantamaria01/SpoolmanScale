@@ -64,6 +64,8 @@ int main() {
   part=nullptr;
   assert(labelPrinterPrint(c,image,nullptr)==LP_MEDIA_MISMATCH);
   assert(printed==1 && closed==2);
+  assert(labelPrintResultString(bradyResult(BRADY_TRANSPORT, false)) == STR_PRN_ERR_BRADY_CONNECT);
+  assert(labelPrintResultString(LP_BLE_CONNECT) == STR_PRN_ERR_CONNECT);
   part="M5C-1500-5";outcome=BRADY_UNCONFIRMED;
   assert(labelPrinterPrint(c,image,nullptr)==LP_SENT_UNCONFIRMED);
   assert(printed==2 && closed==3);
