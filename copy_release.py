@@ -76,10 +76,12 @@ def copy_release_files(source, target, env):
         print("copy_release: -> source/")
 
     # Build-Scripts + Config
-    for f in ["platformio.ini", "copy_release.py", "partitions.csv"]:
+    for f in ["platformio.ini", "copy_release.py", "partitions.csv", "scripts/brady_component_pin.py"]:
         src = os.path.join(project_dir, f)
         if os.path.exists(src):
-            shutil.copy2(src, os.path.join(source_dir, f))
+            destination = os.path.join(source_dir, f)
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            shutil.copy2(src, destination)
             print(f"copy_release: -> source/{f}")
 
     # manifest.json updaten + in Release-Ordner kopieren
