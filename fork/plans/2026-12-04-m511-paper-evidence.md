@@ -29,9 +29,13 @@
 - These observations contradict deterministic idle lockout. The original intermittent8-second connection timeout cause remains unproven; no claim that sleep is established.
 - Q19A approves exactly one M511-only rc13 pre-connection retry after1 second (existing8-second timeout and rc574 handling retained), no protocol/job replay, translated wake guidance, both model captions and web status polling/pending fixes.
 
-## Remaining investigation
-- Q19 implementation and final checks/builds/normal upload in progress.
-- Ask before one web Labels verification print after idle and collect paper plus status confirmation.
-- Test-label donation QR scanning remains unreported; real spool QR acceptance is passed.
+## Final Q19 verification: passed
+- Firmware b16c859, both builds and20 host scripts passed, normal upload completed. Operator reports printer idle since upload; device boot17:41:38, final web request17:53:24 (approximately12 minutes later).
+- Operator selected Sunlu High Speed Grey, spool #3, and pressed web Print label once. Paper printed and web showed The label was sent to the printer.
+- Log correlation: request spool#3 at17:53:24; discovered same printer17:53:26 at-57dBm; connected17:53:30; submitted NEW job aedfe33bde13faf19565c1bb00000001 at17:53:31; matching PICL0029 Successful and terminal job Successful at17:53:44; session closed, spool#3 result0 and PrintCard result0.
+- The initial status query contained an older job's success; it was not used as this job's completion. Final completion matched the newly submitted job ID above.
+- Live API subsequently showed spool#3 Sunlu High Speed Grey and successful lastPrint with empty lastReason. This corroborates the operator's fresh browser success, not a stale/intermediate verdict.
+- No connection timeout or extra-attempt log occurred; this idle print connected on its first attempt. New retry safety/bounds are host-tested; physical timeout-recovery effectiveness was not exercised by this successful run.
+- Test-label donation QR scanning remains unreported; real spool QR acceptance is passed. No additional print requested.
 
 No additional print is authorized by this evidence report.
