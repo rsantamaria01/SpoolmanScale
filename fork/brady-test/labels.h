@@ -48,17 +48,23 @@ inline bool bradySpoolQr(LabelRaster& image, unsigned x, unsigned y, unsigned sc
     }
   return true;
 }
+// Match observed SDK continuous-page sizing; PICL die-cut conversion stays at 300 dpi.
+inline unsigned bradyContinuousRows(uint16_t nominal_mils) {
+  return (uint32_t(nominal_mils)*288u+500u)/1000u;
+}
+inline bool bradyLabelHasQr(const BradyStatus& status) {
+  return status.model == BRADY_M511 && status.width >= 280 && (!status.height || status.height >= 213);
+}
 inline bool bradyTestLabel(const BradyStatus& status, bool spool, BradyCanvas canvas, LabelRaster& image) {
   const bool m511 = status.model == BRADY_M511;
   const uint16_t width = status.width;
-  const uint16_t height = status.height ? status.height : m511 ? (spool ? 236 : 83) : 56;
+  const uint16_t height = status.height ? status.height : m511 ? bradyContinuousRows(spool ? 800 : 300) : 56;
   const uint16_t row = (width+7)/8;
   if (!canvas.pixels || width < 39 || width > bradyMaxWidth(status.model) || height < 50 || height > 7310 ||
       size_t(row)*height > canvas.capacity) return false;
   image = {width,height,row,canvas.pixels,size_t(row)*height,width};
   memset(image.pixels,0,image.length);
-  if (spool && m511) {
-    if (width < 280 || height < 140) return false;
+  if (spool && bradyLabelHasQr(status)) {
     bradyText(image,"MAKER",20,4); bradyText(image,"PLA",55,4);
     bradyText(image,"BLUE",90,4); bradyText(image,"123",125,4);
     return bradySpoolQr(image,width-126,(height-116)/2,4);

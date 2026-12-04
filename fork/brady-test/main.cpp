@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <Preferences.h>
+#include <ArduinoJson.h>
 #include <esp_random.h>
 #include "services/brady.h"
 #include "labels.h"
@@ -42,6 +43,18 @@ static void showStatus() {
   const BradyStatus& s = session.status;
   Serial.printf("PICL width=%u x=%u height=%u y=%u die_cut=%u cartridge=%s valid=%04x errors=%04x job=%u\n",
                 s.width,s.x,s.height,s.y,unsigned(s.die_cut),s.cartridge,s.valid,s.errors,unsigned(s.job));
+}
+static void logMedia() {
+  static uint32_t previous = UINT32_MAX;
+  if (session.status.model != BRADY_M511 || session.refresh_needed || session.refreshing ||
+      !bradyReady(session.status) || previous == session.media_generation) return;
+  previous = session.media_generation;
+  const BradyStatus& s=session.status;
+  JsonDocument doc;
+  doc["model"]="M511"; doc["y_number"]=s.y_number; doc["cartridge"]=s.cartridge;
+  doc["width"]=s.width; doc["x"]=s.x; doc["height"]=s.height; doc["y"]=s.y;
+  doc["die_cut"]=s.die_cut;
+  Serial.print("MEDIA JSON "); serializeJson(doc,Serial); Serial.println();
 }
 static void printLabel(bool spool) {
   if (!session.open) { result(BRADY_TRANSPORT); return; }
@@ -92,8 +105,28 @@ static void command(const char* line) {
     result(r);showStatus();
     if (r==BRADY_OWNERSHIP) Serial.println("Close Brady app; hold printer power 5 s until Bluetooth LED pulses");
   } else if (strcmp(line,"status")==0) { result(bradyStatus(session,1000));showStatus(); }
+  else if (strcmp(line,"snapshot")==0) {
+    const char* json="{\"PropertyGetRequests\":[{\"ID\":\"0001\"},{\"ID\":\"0005\"},{\"ID\":\"0006\"},"
+      "{\"ID\":\"0009\"},{\"ID\":\"000A\"},{\"ID\":\"0013\"},{\"ID\":\"0016\"},{\"ID\":\"0021\"},"
+      "{\"ID\":\"0024\"},{\"ID\":\"0025\"},{\"ID\":\"0027\"},{\"ID\":\"0029\"},{\"ID\":\"001F\"},"
+      "{\"ID\":\"0066\"},{\"ID\":\"004D\"},{\"ID\":\"000C\"},{\"ID\":\"000D\"},{\"ID\":\"000E\"},"
+      "{\"ID\":\"000F\"},{\"ID\":\"0020\"},{\"ID\":\"0026\"},{\"ID\":\"002A\"},{\"ID\":\"001C\"},"
+      "{\"ID\":\"0061\"},{\"ID\":\"005A\"}]}";
+    uint8_t payload[768],packet[151]; BradyChunks chunks{};
+    const size_t length=bradyPiclPacket(json,payload,sizeof(payload));
+    if (!session.open || !bleTalkSelectWrite("a61ae408-3273-420c-a9db-0669f4f23b69",true) ||
+        !bradyChunksBegin(chunks,{payload,length},bleTalkMaxWrite())) { Serial.println("Snapshot unavailable"); return; }
+    size_t n;
+    while ((n=bradyChunkNext(chunks,packet,sizeof(packet)))) {
+      if (!bleTalkSend(packet,n)) { Serial.println("Snapshot write failed; no retry"); return; }
+    }
+    Serial.println("Read-only snapshot requested");
+  }
   else if (strcmp(line,"print test")==0) printLabel(false);
   else if (strcmp(line,"print spool")==0) printLabel(true);
+  else if (strcmp(line,"part none")==0 && session.status.model==BRADY_M511) {
+    session.status.omit_part=true; Serial.println("M511 part command omitted for next jobs");
+  }
   else if (strcmp(line,"cut")==0) result(bradyCut(session));
   else if (strcmp(line,"disconnect")==0) result(bradyClose(session));
   else Serial.println("Commands: scan | connect <address> | status | print test | print spool | cut | disconnect");
@@ -124,6 +157,6 @@ void loop() {
     } else if(used+1<sizeof(line))line[used++]=c;
     else overflow=true;
   }
-  if(session.open && bleTalkConnected()) bradyStatus(session,0);
+  if(session.open && bleTalkConnected()) { bradyStatus(session,0); logMedia(); }
   delay(10);
 }

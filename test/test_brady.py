@@ -17,6 +17,8 @@ static unsigned sends=0, ownership_sends=0;
 static std::string opened_write;
 static bool fail_send=false;
 static int terminal=0;
+static bool change_during_print=false, change_early=false;
+static unsigned print_sends=0;
 static BradySession* active_session=nullptr;
 static void queueStatus(const char* text);
 bool bleTalkConnected(){return connected;}
@@ -27,9 +29,24 @@ bool bleTalkSelectWrite(const char* uuid,bool){selected=uuid;return connected;}
 bool bleTalkSend(const uint8_t* data,size_t){
  ++sends;
  if(selected==BRADY_SESSION) ++ownership_sends;
+ if(selected==BRADY_PRINT){
+  ++print_sends;
+  if(change_early){
+   const char json[]="{\"PropertyGetResponses\":[{\"ID\":\"004D\",\"Value\":\"654321\",\"Status\":\"Successful\"}]}";
+   uint8_t frame[256];size_t n=bradyPiclPacket(json,frame,sizeof(frame));incoming.insert(incoming.end(),frame,frame+n);
+  }
+ }
  if(terminal && selected==BRADY_PRINT && data[0]==3){
- std::string text = terminal==1 ? std::string(active_session->job_name)+": Successful" : "old: Successful";
+ std::string text = (terminal==1 || terminal==3) ? std::string(active_session->job_name)+": Successful" : "old: Successful";
+ if(change_during_print){
+  const char json[]="{\"PropertyGetResponses\":[{\"ID\":\"000C\",\"Value\":\"149\",\"Status\":\"Successful\"}]}";
+  uint8_t frame[256];size_t n=bradyPiclPacket(json,frame,sizeof(frame));incoming.insert(incoming.end(),frame,frame+n);
+ }
  queueStatus(text.c_str());
+ if(terminal==3){
+  const char json[]="{\"PropertyGetResponses\":[{\"ID\":\"0005\",\"Value\":\"True\",\"Status\":\"Successful\"}]}";
+  uint8_t frame[256];size_t n=bradyPiclPacket(json,frame,sizeof(frame));incoming.insert(incoming.end(),frame,frame+n);
+ }
  }
  return connected && !fail_send;
 }
@@ -56,6 +73,20 @@ int main(){
  for(auto name:{"", "Brady", "M211 M511"}) assert(bradyModelFromName(name)==BRADY_UNKNOWN);
  assert(bradyModelFromName("Brady M211 ABC")==BRADY_M211);
  assert(bradyModelFromName("M511-123")==BRADY_M511);
+ BradySession media{};media.status.model=BRADY_M511;
+ property(media,"004D","5153508");
+ assert(strcmp(media.status.y_number,"5153508")==0);
+ const auto generation=media.media_generation;
+ property(media,"0006","True");
+ assert(media.refresh_needed && media.media_generation>generation);
+ property(media,"0066","True");assert(media.status.locked_open);
+ property(media,"0066","False");assert(!media.status.locked_open && media.refresh_needed);
+ media.refreshing=true;media.refresh_needed=false;media.status.valid=0x7fff;
+ property(media,"004D","999");assert(media.refresh_needed && !bradyReady(media.status));
+ media.refreshing=true;media.refresh_needed=false;media.status.valid=0x7fff;media.status.errors=0;
+ property(media,"0006","True");assert(media.refresh_needed && !bradyReady(media.status));
+ media.refreshing=false;media.refresh_needed=false;media.status.valid=0x7fff;media.status.cartridge[0]=0;
+ property(media,"002A","Invalid Value","Property Not Found");assert(!media.refresh_needed);
  uint8_t guid[17];
  const uint8_t want[]={0x33,0x22,0x11,0,0x55,0x44,0x77,0x66,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff,1};
  assert(bradyOwnershipBytes({"00112233-4455-6677-8899-aabbccddeeff",true},guid));
@@ -211,6 +242,7 @@ int main(){
  assert(first_name!=s.job_name);
  bradyClose(s);s={};s.open=true;connected=true;s.status=rawPrint;
  assert(bradyPrint(s,wide,"fresh")==BRADY_OK && first_name!=s.job_name);
+ terminal=3;assert(bradyPrint(s,wide,"device-error")==BRADY_DEVICE_ERROR);s.status=rawPrint;
  terminal=2;assert(bradyPrint(s,wide,"newer")==BRADY_UNCONFIRMED);
  fail_send=true;before=sends;assert(bradyPrint(s,wide,"ambiguous")==BRADY_UNCONFIRMED&&sends==before+1);
  bradyClose(s);fail_send=false;
@@ -222,6 +254,11 @@ int main(){
  fail_send=false;const unsigned claims=ownership_sends;
  assert(bradyOpen("address",{nullptr,false},s,BRADY_M511)==BRADY_INVALID_STATUS);
  assert(s.open && s.status.model==BRADY_M511 && ownership_sends==claims && opened_write==BRADY_REQUEST);
+ s.status.width=1500;s.status.x=206;s.status.valid=0x0fff;
+ assert(!bradyReady(s.status));
+ property(s,"002A","Invalid Value","Property Not Found");
+ property(s,"004D","5153508");property(s,"0066","False");
+ assert(bradyReady(s.status));
  bradyClose(s);
  before=sends;assert(bradyOpen("address",{nullptr,false},s,BRADY_UNKNOWN)==BRADY_INVALID_STATUS);
  assert(!s.open && !connected && sends==before);
@@ -231,21 +268,43 @@ int main(){
   std::fill(mp.begin(),mp.end(),kind==0?0:kind==1?255:170);mp.back()&=0xc0;
   n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
   assert(std::search(vgl.begin(),vgl.begin()+n,std::begin(known_part),std::end(known_part))==vgl.begin()+n);
-  size_t pos=97; // Existing unknown-part stream retains both carriage returns.
+  const uint8_t m511_settings[]={13,2,'K',0,9,'M','5','C','-','1','5','0','0','-','5',13,
+   2,'D','+','0','0','0','1',2,'C','+','0','0','0','1',2,'c',0,
+   2,'p','+','0','0',2,'o','+','0','0',2,'O','+','0','0',2,'b','+','0','0',2,'M',0,
+   2,'K',0,12,'0','4','5','0','0','0','0','1',2,'A',2,'Q',2,'a',2,'I','B','U','l','b','l','0',13,'X',0,0,'Y',0,0};
+  assert(memcmp(vgl.data()+36,m511_settings,sizeof(m511_settings))==0);
+  const uint8_t m511_end[]={255,255,13,2,'a',2,'G',2,'A',2,'K',0,11};
+  assert(memcmp(vgl.data()+n-sizeof(m511_end),m511_end,sizeof(m511_end))==0);
+  size_t pos=125; // M511 captured command structure, generated raster.
   if(kind==2){assert(vgl[pos]==0x80 && vgl[pos+1]==57);assert(memcmp(vgl.data()+pos+2,mp.data(),57)==0);}
   else {assert(vgl[pos]==0x81 && vgl[pos+1]==4);assert(vgl[pos+2]==(kind?255:127));assert(vgl[pos+5]==(kind?193:65));}
   assert(!bradyVgl(mr,m511,wire,vgl.data(),n-1));
  }
+ m511.omit_part=true;
+ n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
+ assert(vgl[36]==13 && vgl[37]==2 && vgl[38]=='D');
+ m511.omit_part=false;
  for(unsigned width:{255u,256u}){
   mp.assign((width+7)/8,0xaa);if(width%8)mp.back()&=0xfe;
   mr={uint16_t(width),1,uint16_t(mp.size()),mp.data(),mp.size(),uint16_t(width)};m511.width=width;
   n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
-  assert(vgl[97]==(width==255?0x81:0x80) && vgl[98]==(width==255?255:32));
+  assert(vgl[125]==(width==255?0x81:0x80) && vgl[126]==(width==255?255:32));
  }
  mp.assign(57,0xaa);mp.back()&=0xc0;mr={450,1,57,mp.data(),mp.size(),450};m511.width=450;
  mp.back()|=1;assert(!bradyVgl(mr,m511,wire,vgl.data(),vgl.size()));mp.back()&=0xc0;
- connected=true;s.open=true;s.status=m511;s.status.width=150;s.status.valid=REQUIRED;
+ connected=true;s.open=true;s.status=m511;s.status.width=1500;s.status.valid=0x7fff;s.refreshing=false;s.refresh_needed=false;
  terminal=1;assert(bradyPrint(s,mr,"m511")==BRADY_OK);
+ before=sends;
+ incoming=packet("{\"PropertyGetResponses\":[{\"ID\":\"004D\",\"Value\":\"123456\",\"Status\":\"Successful\"}]}");
+ assert(bradyPrint(s,mr,"identity-before-send")==BRADY_INVALID_STATUS && sends==before);
+ s.refresh_needed=false;
+ change_early=true;const unsigned sent_before=print_sends;
+ std::vector<uint8_t> many(57*10,0xaa);for(unsigned i=56;i<many.size();i+=57)many[i]&=0xc0;
+ LabelRaster multi{450,10,57,many.data(),many.size(),450};
+ assert(bradyPrint(s,multi,"early-change")==BRADY_UNCONFIRMED && print_sends==sent_before+1);
+ change_early=false;s.refresh_needed=false;
+ change_during_print=true;assert(bradyPrint(s,mr,"media-during-print")==BRADY_UNCONFIRMED);
+ change_during_print=false;s.status.width=1500;s.refresh_needed=false;
  terminal=2;assert(bradyPrint(s,mr,"stale")==BRADY_UNCONFIRMED);
  fail_send=true;before=sends;assert(bradyPrint(s,mr,"no-replay")==BRADY_UNCONFIRMED && sends==before+1);
  fail_send=false;before=sends;
