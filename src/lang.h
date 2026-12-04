@@ -2251,6 +2251,12 @@ enum StringID {
   STR_W_TAG_FMT_ONCE,        // Web tags: the format list is for this write only, link follows
   STR_W_TAG_CODE_CR,         // Web tags: caption of Creality's material number on a CFS tag
   STR_W_TAG_CATALOG_NOTE,    // Web tags: CFS and TigerTag keep brand and material as catalogue numbers
+  STR_PRN_CONTINUOUS,
+  STR_PRN_NOMINAL,
+  STR_PRN_OBSERVED,
+  STR_PRN_CHECK_MEDIA,
+  STR_PRN_ERR_QR_FIT,
+  STR_PRN_ERR_BRADY_CONNECT,
   STR_COUNT
 };
 
