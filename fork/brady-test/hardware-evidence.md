@@ -1,6 +1,6 @@
 # M211 hardware evidence, 2026-11-20 (fork only)
 
-Sanitized summary of our own ESP32 serial sessions and Raul's paper confirmations.
+Sanitized summary of our own ESP32 serial sessions and the maintainer's paper confirmations.
 No phone bugreport, raw BLE capture, app job identifiers, printer address or
 ownership identity is included.
 
@@ -16,14 +16,14 @@ ownership identity is included.
   Each terminal 0029 reply matched that job's exact name with `:Successful`.
 - Geometry regression on this same stock: 0013=False, 002A=72, raw 75/0/0/0;
   one new 152x56 border/grid/BRADY OK job returned a correlated `Successful`.
-  Raul answered Q3 A: the paper looks the same as before.
+  the maintainer answered Q3 A: the paper looks the same as before.
 
 ## Paper confirmations
 
 1. Border/grid test: our serial log `q17-print.log` recorded a correlated
-   `Successful`. Raul answered Q18 A, confirming the border/grid printed correctly.
+   `Successful`. the maintainer answered Q18 A, confirming the border/grid printed correctly.
 2. Text-only spool test: our serial log `brady-spool-print.log` recorded a different
-   fresh correlated `Successful`. Raul answered Q19 A: all four rows MAKER, PLA,
+   fresh correlated `Successful`. the maintainer answered Q19 A: all four rows MAKER, PLA,
    BLUE and large 123 were present, small but visible. Text ran across the tape
    width and the rows along the roll. No QR code was requested or printed.
 
