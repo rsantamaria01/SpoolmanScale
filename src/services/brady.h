@@ -22,7 +22,19 @@ enum BradyResult : uint8_t {
   BRADY_INVALID_RASTER, BRADY_DEVICE_ERROR, BRADY_UNCONFIRMED
 };
 enum BradyJobResult : uint8_t { BRADY_JOB_PENDING, BRADY_JOB_SUCCESS, BRADY_JOB_FAILED };
+enum BradyModel : uint8_t { BRADY_M211, BRADY_M511, BRADY_UNKNOWN };
+inline BradyModel bradyModelFromName(const char* name) {
+  const bool m211 = name && strstr(name,"M211"), m511 = name && strstr(name,"M511");
+  return m211 == m511 ? BRADY_UNKNOWN : m211 ? BRADY_M211 : BRADY_M511;
+}
+inline unsigned bradyDpi(BradyModel model) {
+  return model == BRADY_M211 ? 203 : model == BRADY_M511 ? 300 : 0;
+}
+inline unsigned bradyMaxWidth(BradyModel model) {
+  return model == BRADY_M211 ? 192 : model == BRADY_M511 ? 450 : 0;
+}
 struct BradyStatus {
+  BradyModel model = BRADY_M211;
   uint16_t width = 0, x = 0, height = 0, y = 0;
   uint16_t valid = 0, errors = 0;
   bool die_cut = false;
@@ -31,10 +43,10 @@ struct BradyStatus {
 };
 // PICL units are a 1/100-inch hypothesis; only 75/0/0/0 -> 152 dots is verified.
 inline bool bradyGeometryExperiment(const BradyStatus& raw, BradyStatus& dots) {
-  auto convert = [](uint16_t value) { return (uint32_t(value) * 203 + 50) / 100; };
+  auto convert = [&](uint16_t value) { return (uint32_t(value) * bradyDpi(raw.model) + 50) / 100; };
   const uint32_t width = convert(raw.width), x = convert(raw.x);
   const uint32_t height = convert(raw.height), y = convert(raw.y);
-  if (!width || width + x > 192 || height > 7310 || y + height > 7310 ||
+  if (!width || width + x > bradyMaxWidth(raw.model) || height > 7310 || y + height > 7310 ||
       (raw.die_cut && !height) || (!raw.die_cut && height)) return false;
   dots = raw;
   dots.width = width; dots.x = x; dots.height = height; dots.y = y;
@@ -62,7 +74,8 @@ bool bradyReceive(BradySession& session, const uint8_t* data, size_t length);
 bool bradyReady(const BradyStatus& status);
 size_t bradyVgl(const LabelRaster& image, const BradyStatus& status, const char* job_name,
                uint8_t* out, size_t capacity);
-BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& session);
+BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& session,
+                      BradyModel model = BRADY_M211);
 BradyResult bradyStatus(BradySession& session, uint32_t wait_ms);
 // job_name is a log label; session.job_name holds the unique wire correlation name.
 // Optional raster geometry must match converted raw PICL; media changes are refused.

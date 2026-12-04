@@ -8,6 +8,11 @@ source = r'''
 #include <cassert>
 #include <vector>
 int main(){
+ BradyStatus m511{};m511.model=BRADY_M511;m511.width=150;
+ BradyStatus mapped{};
+ assert(bradyGeometryExperiment(m511,mapped) && mapped.width==450 && mapped.model==BRADY_M511);
+ m511.x=1;assert(!bradyGeometryExperiment(m511,mapped));
+ m511.x=0;m511.model=BRADY_UNKNOWN;assert(!bradyGeometryExperiment(m511,mapped));
  BradyStatus raw{};raw.width=75;
  BradyStatus converted{};
  assert(bradyGeometryExperiment(raw,converted));

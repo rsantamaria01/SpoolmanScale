@@ -13,18 +13,20 @@ source = r'''
 static bool connected=false;
 static std::vector<uint8_t> incoming;
 static std::string selected;
-static unsigned sends=0;
+static unsigned sends=0, ownership_sends=0;
+static std::string opened_write;
 static bool fail_send=false;
 static int terminal=0;
 static BradySession* active_session=nullptr;
 static void queueStatus(const char* text);
 bool bleTalkConnected(){return connected;}
 bool bleTalkRxOverflowed(){return false;}
-BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint&,BleProgressFn){connected=true;return BLE_WRITE_OK;}
+BleWriteResult bleTalkOpen(const char*,const BleTalkEndpoint& ep,BleProgressFn){opened_write=ep.write_uuid;connected=true;return BLE_WRITE_OK;}
 BleWriteResult bleTalkClose(){connected=false;return BLE_WRITE_OK;}
 bool bleTalkSelectWrite(const char* uuid,bool){selected=uuid;return connected;}
 bool bleTalkSend(const uint8_t* data,size_t){
  ++sends;
+ if(selected==BRADY_SESSION) ++ownership_sends;
  if(terminal && selected==BRADY_PRINT && data[0]==3){
  std::string text = terminal==1 ? std::string(active_session->job_name)+": Successful" : "old: Successful";
  queueStatus(text.c_str());
@@ -50,6 +52,10 @@ static void property(BradySession& s,const char* id,const char* value,const char
  auto p=packet(json);assert(bradyReceive(s,p.data(),p.size()));
 }
 int main(){
+ assert(bradyModelFromName(nullptr)==BRADY_UNKNOWN);
+ for(auto name:{"", "Brady", "M211 M511"}) assert(bradyModelFromName(name)==BRADY_UNKNOWN);
+ assert(bradyModelFromName("Brady M211 ABC")==BRADY_M211);
+ assert(bradyModelFromName("M511-123")==BRADY_M511);
  uint8_t guid[17];
  const uint8_t want[]={0x33,0x22,0x11,0,0x55,0x44,0x77,0x66,0x88,0x99,0xaa,0xbb,0xcc,0xdd,0xee,0xff,1};
  assert(bradyOwnershipBytes({"00112233-4455-6677-8899-aabbccddeeff",true},guid));
@@ -213,6 +219,39 @@ int main(){
  fail_send=true;
  assert(bradyOpen("address",{"00112233-4455-6677-8899-aabbccddeeff",false},s)==BRADY_OWNERSHIP);
  assert(!connected&&!s.open);
+ fail_send=false;const unsigned claims=ownership_sends;
+ assert(bradyOpen("address",{nullptr,false},s,BRADY_M511)==BRADY_INVALID_STATUS);
+ assert(s.open && s.status.model==BRADY_M511 && ownership_sends==claims && opened_write==BRADY_REQUEST);
+ bradyClose(s);
+ before=sends;assert(bradyOpen("address",{nullptr,false},s,BRADY_UNKNOWN)==BRADY_INVALID_STATUS);
+ assert(!s.open && !connected && sends==before);
+ BradyStatus m511{};m511.model=BRADY_M511;m511.width=450;strcpy(m511.cartridge,"72");
+ std::vector<uint8_t> mp(57,0);LabelRaster mr{450,1,57,mp.data(),mp.size(),450};
+ for(unsigned kind=0;kind<3;++kind){
+  std::fill(mp.begin(),mp.end(),kind==0?0:kind==1?255:170);mp.back()&=0xc0;
+  n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
+  assert(std::search(vgl.begin(),vgl.begin()+n,std::begin(known_part),std::end(known_part))==vgl.begin()+n);
+  size_t pos=97; // Existing unknown-part stream retains both carriage returns.
+  if(kind==2){assert(vgl[pos]==0x80 && vgl[pos+1]==57);assert(memcmp(vgl.data()+pos+2,mp.data(),57)==0);}
+  else {assert(vgl[pos]==0x81 && vgl[pos+1]==4);assert(vgl[pos+2]==(kind?255:127));assert(vgl[pos+5]==(kind?193:65));}
+  assert(!bradyVgl(mr,m511,wire,vgl.data(),n-1));
+ }
+ for(unsigned width:{255u,256u}){
+  mp.assign((width+7)/8,0xaa);if(width%8)mp.back()&=0xfe;
+  mr={uint16_t(width),1,uint16_t(mp.size()),mp.data(),mp.size(),uint16_t(width)};m511.width=width;
+  n=bradyVgl(mr,m511,wire,vgl.data(),vgl.size());assert(n);
+  assert(vgl[97]==(width==255?0x81:0x80) && vgl[98]==(width==255?255:32));
+ }
+ mp.assign(57,0xaa);mp.back()&=0xc0;mr={450,1,57,mp.data(),mp.size(),450};m511.width=450;
+ mp.back()|=1;assert(!bradyVgl(mr,m511,wire,vgl.data(),vgl.size()));mp.back()&=0xc0;
+ connected=true;s.open=true;s.status=m511;s.status.width=150;s.status.valid=REQUIRED;
+ terminal=1;assert(bradyPrint(s,mr,"m511")==BRADY_OK);
+ terminal=2;assert(bradyPrint(s,mr,"stale")==BRADY_UNCONFIRMED);
+ fail_send=true;before=sends;assert(bradyPrint(s,mr,"no-replay")==BRADY_UNCONFIRMED && sends==before+1);
+ fail_send=false;before=sends;
+ incoming=packet("{\"PropertyGetResponses\":[{\"ID\":\"000C\",\"Value\":\"149\",\"Status\":\"Successful\"}]}");
+ assert(bradyPrint(s,mr,"changed")==BRADY_INVALID_STATUS && sends==before);
+ bradyClose(s);
 }
 '''
 with tempfile.TemporaryDirectory() as tmp:

@@ -173,7 +173,7 @@ bool bradyReady(const BradyStatus& s) {
 }
 
 static bool rasterValid(const LabelRaster& image) {
-  if (!image.pixels || !image.width || image.width > 192 || !image.height || image.height > 7310 ||
+  if (!image.pixels || !image.width || image.width > 450 || !image.height || image.height > 7310 ||
       image.row_bytes != (image.width + 7) / 8 || image.length > BRADY_MAX_JOB_BYTES ||
       image.length != size_t(image.row_bytes) * image.height) return false;
   const uint8_t mask = (1u << ((8 - image.width % 8) % 8)) - 1;
@@ -191,7 +191,7 @@ static bool jobNameValid(const char* name) {
 size_t bradyVgl(const LabelRaster& image, const BradyStatus& s, const char* name,
                uint8_t* out, size_t capacity) {
   if (!out || !rasterValid(image) || !jobNameValid(name) || strlen(name) != 32 ||
-      image.width != s.width || uint32_t(s.width) + s.x > 192 ||
+      image.width != s.width || uint32_t(s.width) + s.x > bradyMaxWidth(s.model) ||
       uint32_t(image.height) + s.y > 7310 ||
       (s.die_cut ? (!s.height || image.height != s.height) : s.height != 0)) return 0;
   for (const char* p = name; *p; ++p) if (hexDigit(*p) < 0) return 0;
@@ -207,7 +207,7 @@ size_t bradyVgl(const LabelRaster& image, const BradyStatus& s, const char* name
   append(name_cmd,sizeof(name_cmd)); append(name,32);
   static const uint8_t settings[] = {13,2,'K',0,9,'M','2','1','-','7','5','0',13,
     2,'p','+','0','0',2,'o','+','0','0',2,'O','+','0','0',2,'b','+','0','0',2,'M',1,2,'K',0,12};
-  if (strcmp(s.cartridge,"72") == 0) append(settings,sizeof(settings));
+  if (s.model == BRADY_M211 && strcmp(s.cartridge,"72") == 0) append(settings,sizeof(settings));
   else {
     // No licensed 002A-to-part table: do not misidentify unknown stock as M21-750.
     append(settings,1); append(settings+12,sizeof(settings)-12);
@@ -223,17 +223,24 @@ size_t bradyVgl(const LabelRaster& image, const BradyStatus& s, const char* name
     out[n - 2] = uint8_t(s.y); out[n - 1] = uint8_t(s.y >> 8);
   }
   for (unsigned y = 0; y < image.height && fits; ++y) {
-    uint8_t row[194] = {0x81,0};
+    uint8_t row[452] = {0x81,0};
+    size_t runs = 0;
     const uint8_t* pixels = image.pixels + size_t(y) * image.row_bytes;
     for (unsigned x = 0; x < image.width;) {
       const bool black = pixels[x / 8] & (0x80u >> (x % 8));
       unsigned run = 1;
       while (run < 128 && x + run < image.width &&
              bool(pixels[(x + run) / 8] & (0x80u >> ((x + run) % 8))) == black) ++run;
-      row[2 + row[1]++] = (black ? 0x80 : 0) | uint8_t(run - 1);
+      row[2 + runs++] = (black ? 0x80 : 0) | uint8_t(run - 1);
       x += run;
     }
-    append(row,size_t(row[1]) + 2);
+    // Wide alternating rows cannot fit the VGL one-byte RLE count.
+    if (runs > 255) {
+      row[0] = 0x80; row[1] = uint8_t(image.row_bytes);
+      append(row,2); append(pixels,image.row_bytes);
+    } else {
+      row[1] = uint8_t(runs); append(row,runs + 2);
+    }
   }
   const uint16_t end_y = image.height + s.y;
   const uint8_t end[] = {'Y',uint8_t(end_y),uint8_t(end_y >> 8),255,255,13,
@@ -287,19 +294,25 @@ BradyResult bradyStatus(BradySession& s, uint32_t wait_ms) {
   } while (millis() - from < wait_ms);
   return BRADY_INVALID_STATUS;
 }
-BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& s) {
+BradyResult bradyOpen(const char* address, const BradyOwnership& ownership, BradySession& s,
+                      BradyModel model) {
   if (s.open || bleTalkConnected()) return BRADY_TRANSPORT;
   s = {};
+  if (!bradyDpi(model)) return BRADY_INVALID_STATUS;
+  s.status.model = model;
   uint8_t bytes[17];
-  if (!bradyOwnershipBytes(ownership,bytes)) return BRADY_OWNERSHIP;
-  const BleTalkEndpoint ep{BRADY_SERVICE,BLE_PROP_WRITE,BRADY_SESSION,BRADY_RESPONSE};
+  if (model == BRADY_M211 && !bradyOwnershipBytes(ownership,bytes)) return BRADY_OWNERSHIP;
+  const BleTalkEndpoint ep{BRADY_SERVICE,BLE_PROP_WRITE,
+                          model == BRADY_M211 ? BRADY_SESSION : BRADY_REQUEST,BRADY_RESPONSE};
   if (bleTalkOpen(address,ep,nullptr) != BLE_WRITE_OK) return BRADY_TRANSPORT;
   s.open = true;
   logSD("Brady: connected");
-  if (!bleTalkSelectWrite(BRADY_SESSION,true) || !bleTalkSend(bytes,sizeof(bytes))) {
-    bradyClose(s); return BRADY_OWNERSHIP;
-  }
-  logSDf("Brady: session claim written, flag=%u",unsigned(bytes[16]));
+  if (model == BRADY_M211) {
+    if (!bleTalkSelectWrite(BRADY_SESSION,true) || !bleTalkSend(bytes,sizeof(bytes))) {
+      bradyClose(s); return BRADY_OWNERSHIP;
+    }
+    logSDf("Brady: session claim written, flag=%u",unsigned(bytes[16]));
+  } else logSD("Brady: M511, no ownership write");
   static const char subscribe[] = "{\"PropertySubscribeRequests\":[{\"ID\":\"000C\"},{\"ID\":\"000D\"},"
       "{\"ID\":\"000E\"},{\"ID\":\"000F\"},{\"ID\":\"0005\"},{\"ID\":\"0006\"},{\"ID\":\"0009\"},"
       "{\"ID\":\"000A\"},{\"ID\":\"0021\"},{\"ID\":\"0025\"},{\"ID\":\"0027\"},"
