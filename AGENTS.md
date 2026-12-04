@@ -28,11 +28,14 @@ This file, the `esp32-brady-test` env and anything under `fork/` are fork-only. 
 - `pio run -e esp32-brady-test` builds when you touch the Brady code
 
 ## Hardware on this box (rs-lxc-33, CT 159)
-- A plain ESP32 dev board (not S3; check the chip with `esptool chip_id`) is plugged into Proxmox node rs-srv-01 and bind-mounted into this container as `/dev/ttyUSB0` (or `/dev/ttyACM0`). With no board plugged in, these paths are empty placeholder files.
-- The bind mount happens only at container start. After the board is replugged, someone with host access must run `pct reboot 159`. You cannot: ask Raul.
-- Flash: `PLATFORMIO_CORE_DIR=/root/.platformio-brady pio run -e esp32-brady-test -t upload --upload-port /dev/ttyUSB0`. Read the serial port non-interactively with a timeout (pyserial is in PlatformIO's venv); never leave an interactive monitor blocking a turn.
-- A Brady M211 sits within BLE range of rs-srv-01. Only Raul can see the paper. After every print, ask him what came out (`question ask`) and say what he should expect to see.
-- The M211 accepts one owner at a time. If the session claim fails, ask Raul to hold the power button for 5 s until the Bluetooth LED pulses, or to close the Brady Express Labels app.
+Three devices sit next to Proxmox node rs-srv-01. The two boards are bind-mounted into this container only at container start: after any replug, someone with host access must run `pct reboot 159`. You cannot: ask Raul.
+
+- `/dev/ttyUSB0`: plain ESP32 dev board (ESP32-D0WD-V3, CH340 bridge 1a86:7523), runs the fork-only `esp32-brady-test` harness. Flash: `PLATFORMIO_CORE_DIR=/root/.platformio-brady pio run -e esp32-brady-test -t upload --upload-port /dev/ttyUSB0`.
+- `/dev/ttyACM0`: Raul's assembled SpoolmanScale (WT32-SC01 Plus, ESP32-S3 native USB 303a:1001), running the real firmware with his calibration and settings in NVS. Flash: `pio run -e wt32-sc01-plus -t upload --upload-port /dev/ttyACM0`. Never run `erase_flash`, change partitions or wipe NVS on it without asking Raul first. It does not print on its own: Raul uses it.
+- Read serial ports non-interactively with a timeout (pyserial is in PlatformIO's venv); never leave an interactive monitor blocking a turn. A port that is an empty regular file (not a character device) means the board is unplugged or the CT was not rebooted.
+- Brady M211 (203 dpi, 0.75 in M21 cartridges): cartridge M21-750-595-WT (0.75 in continuous, black on white). It accepts one owner at a time: if the session claim fails, ask Raul to hold the power button 5 s until the Bluetooth LED pulses, or to close the Brady Express Labels app.
+- Brady M511 (300 dpi, up to 1.5 in M4/M5 cartridges): cartridge B-595 vinyl 1.5 in x 25 ft continuous, black on white. Per the hacs-brady spec it speaks the same VGL6 stream as the M211 and needs no session-ownership write; unverified until it prints.
+- Only Raul can see the paper. After every print, ask him what came out (`question ask`) and say what he should expect to see. Keep test labels short to save tape.
 
 ## Memory
 Hindsight bank `personal` (MCP `hindsight`), tag `project:spoolmanscale`, document ids `spoolmanscale/<type>/<slug>`. Background: `spoolmanscale/decisions/2026-11-19-brady-driver`, `homelab/services/rs-lxc-33`. Save confirmed protocol facts and gotchas to `spoolmanscale/learnings`. Never store secrets.
